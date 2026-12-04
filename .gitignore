@@ -1,0 +1,27 @@
+# Secrets: never commit tokens or env files
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Run output: may contain business requirements and Jira data
+runs/
+reports/
+output/
+
+# Real team rules may name people or customers; commit only the example
+rules/*.yaml
+!rules/team-rules.example.yaml
+
+# Local Claude settings and OS files
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

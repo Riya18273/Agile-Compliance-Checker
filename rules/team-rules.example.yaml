@@ -1,0 +1,39 @@
+# One file per team: rules/<team>.yaml. Findings are measured against THESE rules only.
+team: example-team
+sprint_length_days: 14
+velocity:
+  window_sprints: 3
+  tolerance_pct: 10          # commitment may exceed average velocity by this much
+story:
+  split_threshold: 5         # points above this must be split
+  point_scale: [1, 2, 3, 5, 8, 13]
+  definition_of_ready:
+    - persona_or_description
+    - acceptance_criteria_min: 2
+    - estimate_present
+    - epic_or_frs_link
+    - no_blocking_open_question
+daily:
+  stale_days: 3              # working days without update
+  blocked_escalation_days: 2
+  wip_limit_per_person: 2
+  max_items_reported: 10
+retro:
+  max_actions: 3
+  actions_need_owner_and_due_date: true
+review:
+  demo_each_done_story: true
+release:
+  grace_days: 0              # days after the release date before a release counts as overdue
+  fail_after_days: 3         # warn until then, fail from then on
+  remind_every_days: 1       # do not notify the same release more often than this
+  scrum_master: ""           # name used in the reminder message (the webhook decides who gets it)
+release_documents:           # designed, not built yet; the 10 required documents are the built-in default list
+  lookback_days: 60
+  reminder_days: [7, 14]     # Scrum Master reminders, days after the Jira release date
+  escalate_after_days: 15    # Excel to Compliance Officer and Development Lead
+  min_page_chars: 200        # a page shorter than this counts as empty
+  index_space: ""            # Confluence space key of the document index
+  index_page_title: "Release {version}"
+  recipients: {scrum_master: "", compliance_officer: "", development_lead: ""}
+waivers: []                  # e.g. - {rule: stale_days, issue: KEY-12, reason: waiting on vendor, until: 2026-12-20}

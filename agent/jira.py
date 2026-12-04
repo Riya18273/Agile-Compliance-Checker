@@ -1,0 +1,138 @@
+"""Read-only Jira Cloud client plus a normaliser into plain Issue / Sprint objects.
+Env: JIRA_BASE_URL (https://yourco.atlassian.net), JIRA_EMAIL, JIRA_API_TOKEN. No write calls exist here."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from datetime import date, datetime
+
+from .retry import get_json
+
+
+@dataclass
+class Issue:
+    key: str
+    summary: str
+    type: str
+    status: str
+    status_category: str  # new | indeterminate | done
+    points: float | None
+    assignee: str | None
+    description: str
+    ac_text: str
+    updated: datetime
+    status_changed: datetime
+    flagged: bool
+    labels: list[str]
+    epic: str | None
+    links: list[dict] = field(default_factory=list)  # {type, direction, key, status_category}
+
+
+@dataclass
+class Sprint:
+    id: int
+    name: str
+    state: str
+    goal: str
+    start: datetime | None
+    end: datetime | None
+
+
+@dataclass
+class Version:
+    """A Jira project version, which is what Jira calls a release."""
+    id: str
+    name: str
+    project: str
+    released: bool
+    archived: bool
+    release_date: date | None
+
+
+def parse_dt(s: str | None) -> datetime | None:
+    return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S") if s else None  # naive, as returned (UTC offset ignored)
+
+
+def adf_text(node) -> str:
+    """Flatten Atlassian Document Format (or a plain string) to text."""
+    if node is None:
+        return ""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, dict):
+        txt = node.get("text", "")
+        inner = "".join(adf_text(c) + ("\n" if c.get("type") in ("paragraph", "listItem", "heading") else "")
+                        for c in node.get("content", []) if isinstance(c, dict))
+        return txt + inner
+    return ""
+
+
+def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
+    f = raw["fields"]
+    updated = parse_dt(f.get("updated")) or datetime.min
+    changed = updated
+    for h in sorted((raw.get("changelog") or {}).get("histories", []), key=lambda h: h["created"]):
+        if any(i.get("field") == "status" for i in h.get("items", [])):
+            changed = parse_dt(h["created"])
+    links = []
+    for l in f.get("issuelinks", []):
+        d, other = ("inward", l.get("inwardIssue")) if l.get("inwardIssue") else ("outward", l.get("outwardIssue"))
+        if other:
+            links.append({"type": l["type"].get("name", ""), "direction": d, "phrase": l["type"].get(d, ""),
+                          "key": other["key"],
+                          "status_category": other["fields"]["status"]["statusCategory"]["key"]})
+    ac_field = jira_cfg.get("acceptance_criteria_field")
+    epic_field = jira_cfg.get("epic_link_field")
+    epic = (f.get(epic_field) if epic_field else (f.get("parent") or {}).get("key"))
+    pts = f.get(jira_cfg["story_points_field"])
+    return Issue(
+        key=raw["key"], summary=f.get("summary", ""), type=f["issuetype"]["name"], status=f["status"]["name"],
+        status_category=f["status"]["statusCategory"]["key"], points=float(pts) if pts is not None else None,
+        assignee=(f.get("assignee") or {}).get("displayName"), description=adf_text(f.get("description")),
+        ac_text=adf_text(f.get(ac_field)) if ac_field else "", updated=updated, status_changed=changed,
+        flagged=bool(f.get(jira_cfg.get("flagged_field") or "flagged")), labels=f.get("labels", []),
+        epic=epic if isinstance(epic, str) else None, links=links,
+    )
+
+
+class JiraClient:
+    def __init__(self):
+        self.base = os.environ["JIRA_BASE_URL"].rstrip("/")
+        self.auth = (os.environ["JIRA_EMAIL"], os.environ["JIRA_API_TOKEN"])
+
+    def _get(self, path: str, params: dict | None = None, retries: int = 3) -> dict:
+        """Read-only GET with retries on rate limits, 5xx and connection errors (see agent/retry.py)."""
+        return get_json(self.base + path, params=params, auth=self.auth, attempts=retries, label=f"Jira {path}")
+
+    def _paged(self, path: str, key: str, params: dict | None = None):
+        start, params = 0, dict(params or {}, maxResults=50)
+        while True:
+            page = self._get(path, dict(params, startAt=start))
+            yield from page.get(key, [])
+            start += len(page.get(key, []))
+            done = page["isLast"] if "isLast" in page else start >= page.get("total", start)
+            if done or not page.get(key):
+                return
+
+    def versions(self, project_key: str) -> list[Version]:
+        raw = self._get(f"/rest/api/3/project/{project_key}/versions")
+        items = raw if isinstance(raw, list) else raw.get("values", [])
+        return [Version(str(v["id"]), v["name"], project_key, bool(v.get("released")), bool(v.get("archived")),
+                        date.fromisoformat(v["releaseDate"]) if v.get("releaseDate") else None) for v in items]
+
+    def sprints(self, board_id: int, state: str) -> list[Sprint]:
+        out = [Sprint(s["id"], s["name"], s["state"], s.get("goal", "") or "", parse_dt(s.get("startDate")),
+                      parse_dt(s.get("endDate")))
+               for s in self._paged(f"/rest/agile/1.0/board/{board_id}/sprint", "values", {"state": state})]
+        return out
+
+    def sprint_issues(self, sprint_id: int, jira_cfg: dict) -> list[Issue]:
+        fields = ["summary", "issuetype", "status", "assignee", "description", "labels", "updated", "issuelinks",
+                  "parent", jira_cfg["story_points_field"]]
+        for extra in (jira_cfg.get("acceptance_criteria_field"), jira_cfg.get("epic_link_field"),
+                      jira_cfg.get("flagged_field")):
+            if extra:
+                fields.append(extra)
+        raw = self._paged(f"/rest/agile/1.0/sprint/{sprint_id}/issue", "issues",
+                          {"fields": ",".join(fields), "expand": "changelog"})
+        return [normalise_issue(r, jira_cfg) for r in raw]
