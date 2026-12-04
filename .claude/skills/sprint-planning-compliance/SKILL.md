@@ -16,7 +16,11 @@ Jira board/sprint ID (or "next sprint"), team name (selects the rules file). Ask
 3. **Check, in code where possible:**
    - Sprint goal present.
    - Committed points <= average velocity of the last 3 sprints (+ tolerance from rules).
-   - Each story meets Definition of Ready: persona/description, acceptance criteria, estimate set and <= split threshold, no blocking open question, epic/FRS link.
+   - Each story meets Definition of Ready: persona/description, acceptance criteria, estimate set and <= split threshold, no blocking open question, epic/FRS link
+   - Optional DoR items, switched on in the team rules by name (an unknown name is an error, never silently ignored):
+     `assignee_present`, `fix_version_present`, `component_present` (never epics or sub-tasks),
+     `required_subtasks` (each story has SDT, TCC and TCE sub-tasks: Scrum Development Task, Test Case Creation, Test Case Execution; a story marked [NO-QA] in square brackets in its title, or labelled no-qa, is exempt and shown as waived),
+     `no_time_logged_before_sprint_tagging` (no work log dated before the issue was first added to a sprint; carried-over stories are measured against their first sprint).
    - Dependencies: no story depends on an issue outside the sprint that is not done.
    - Unassigned work, stories larger than the threshold, items with no estimate.
 4. **Explain** (LLM): for each violation give the evidence (issue key + field) and a one-line suggested fix.

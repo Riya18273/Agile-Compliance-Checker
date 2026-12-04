@@ -26,6 +26,13 @@ class Issue:
     labels: list[str]
     epic: str | None
     links: list[dict] = field(default_factory=list)  # {type, direction, key, status_category}
+    fix_versions: list[str] = field(default_factory=list)
+    components: list[str] = field(default_factory=list)
+    time_spent_seconds: int | None = None
+    worklogs: list[dict] = field(default_factory=list)  # {started, created, seconds}; Jira returns at most 20 per issue
+    worklog_total: int = 0  # how many work logs the issue really has (may exceed len(worklogs))
+    first_sprint_tagged_at: datetime | None = None  # first time the issue was added to any sprint, from the history
+    subtask_types: list[str] = field(default_factory=list)  # issue type names of its sub-tasks, e.g. SDT, TCC, TCE
 
 
 @dataclass
@@ -67,6 +74,17 @@ def adf_text(node) -> str:
     return ""
 
 
+def first_sprint_tagging(raw: dict) -> datetime | None:
+    """When the issue was first added to any sprint, from the Sprint field changes in the history.
+    None when the history has no such entry (the date cannot be known)."""
+    histories = sorted((raw.get("changelog") or {}).get("histories", []), key=lambda h: h["created"])
+    for h in histories:
+        for item in h.get("items", []):
+            if item.get("field") == "Sprint" and (item.get("to") or "").strip():
+                return parse_dt(h["created"])
+    return None
+
+
 def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
     f = raw["fields"]
     updated = parse_dt(f.get("updated")) or datetime.min
@@ -85,6 +103,9 @@ def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
     epic_field = jira_cfg.get("epic_link_field")
     epic = (f.get(epic_field) if epic_field else (f.get("parent") or {}).get("key"))
     pts = f.get(jira_cfg["story_points_field"])
+    wl = f.get("worklog") or {}
+    worklogs = [{"started": parse_dt(w.get("started")), "created": parse_dt(w.get("created")),
+                 "seconds": w.get("timeSpentSeconds") or 0} for w in wl.get("worklogs", [])]
     return Issue(
         key=raw["key"], summary=f.get("summary", ""), type=f["issuetype"]["name"], status=f["status"]["name"],
         status_category=f["status"]["statusCategory"]["key"], points=float(pts) if pts is not None else None,
@@ -92,6 +113,11 @@ def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
         ac_text=adf_text(f.get(ac_field)) if ac_field else "", updated=updated, status_changed=changed,
         flagged=bool(f.get(jira_cfg.get("flagged_field") or "flagged")), labels=f.get("labels", []),
         epic=epic if isinstance(epic, str) else None, links=links,
+        fix_versions=[v.get("name", "") for v in f.get("fixVersions") or []],
+        components=[c.get("name", "") for c in f.get("components") or []],
+        time_spent_seconds=f.get("timespent"), worklogs=worklogs, worklog_total=wl.get("total", len(worklogs)),
+        first_sprint_tagged_at=first_sprint_tagging(raw),
+        subtask_types=[((s.get("fields") or {}).get("issuetype") or {}).get("name", "") for s in f.get("subtasks") or []],
     )
 
 
@@ -128,7 +154,7 @@ class JiraClient:
 
     def sprint_issues(self, sprint_id: int, jira_cfg: dict) -> list[Issue]:
         fields = ["summary", "issuetype", "status", "assignee", "description", "labels", "updated", "issuelinks",
-                  "parent", jira_cfg["story_points_field"]]
+                  "parent", "fixVersions", "components", "timespent", "worklog", "subtasks", jira_cfg["story_points_field"]]
         for extra in (jira_cfg.get("acceptance_criteria_field"), jira_cfg.get("epic_link_field"),
                       jira_cfg.get("flagged_field")):
             if extra:

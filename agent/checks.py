@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 
 from .jira import Issue, Sprint, Version
-from .rules import active_waiver
+from .rules import active_waiver, dor_item
 
 
 @dataclass
@@ -24,8 +24,26 @@ class Finding:
 
 
 def _waive(f: Finding, rules: dict, today: date) -> Finding:
-    f.waived = active_waiver(rules, f.rule, f.issue_key, today)
+    f.waived = f.waived or active_waiver(rules, f.rule, f.issue_key, today)  # keep an exemption set by the check itself
     return f
+
+
+def _marker_regex(marker: str) -> re.Pattern:
+    """Matches a marker only inside square brackets, ignoring case and whether words are joined by space, hyphen or
+    underscore: the marker no-qa matches [NO-QA], [No-QA], [ no qa ] and [NO_QA]. Plain words such as "ensure no QA
+    regressions" or "piano QA" do not match."""
+    words = [re.escape(w) for w in re.split(r"[\s_-]+", marker.lower()) if w]
+    return re.compile(r"\[\s*" + r"[\s_-]*".join(words) + r"\s*\]")
+
+
+def _exemption(i: Issue, cfg: dict) -> str | None:
+    """Reason text if the story is exempt from the required sub-tasks (a NO-QA marker in the title or a label)."""
+    for m in cfg.get("exempt_markers", ["no-qa"]):
+        if _marker_regex(m).search(i.summary.lower()):
+            return f"exempt: {m} marker in the title"
+    labels = {x.lower() for x in cfg.get("exempt_labels", ["no-qa"])}
+    hit = [x for x in i.labels if x.lower() in labels]
+    return f"exempt: label {hit[0]}" if hit else None
 
 
 def working_days_between(start: datetime, end: datetime) -> int:
@@ -70,6 +88,32 @@ def check_releases(versions: list[Version], rules: dict, today: date) -> list[Fi
 
 
 # ------------------------------------------------------------------ planning
+def _time_before_sprint(i: Issue, basis: str) -> list[Finding]:
+    """Work logged before the issue was first added to a sprint. Carried-over issues are measured against
+    their FIRST sprint, so time logged in an earlier sprint is not a violation."""
+    out: list[Finding] = []
+    if not i.worklogs and not i.time_spent_seconds:
+        return out  # nothing logged: nothing to check
+    if i.first_sprint_tagged_at is None:
+        return [Finding("dor_time_before_sprint", "info", i.key,
+                        "Time is logged but the history has no date for when the issue was first added to a sprint: "
+                        "cannot check", "Check the issue history by hand")]
+    tagged = i.first_sprint_tagged_at
+    early = [w for w in i.worklogs if w.get(basis) and w[basis] < tagged]
+    if early:
+        hours = sum(w["seconds"] for w in early) / 3600
+        first = min(w[basis] for w in early)
+        out.append(Finding("dor_time_before_sprint", "fail", i.key,
+                           f"{len(early)} work log(s) {basis} before the issue was first added to a sprint on "
+                           f"{tagged:%Y-%m-%d} (earliest {first:%Y-%m-%d}, {hours:.1f} h in total)",
+                           "Move the time to a task that was planned, or record why work started early"))
+    if i.worklog_total > len(i.worklogs):
+        out.append(Finding("dor_time_before_sprint", "info", i.key,
+                           f"Only {len(i.worklogs)} of {i.worklog_total} work logs were read: the check may be incomplete",
+                           "Read the full work log list for this issue"))
+    return out
+
+
 def velocity_average(points_per_sprint: list[float], window: int) -> float | None:
     recent = points_per_sprint[-window:]
     return sum(recent) / len(recent) if recent else None
@@ -100,8 +144,18 @@ def check_planning(sprint: Sprint, issues: list[Issue], velocity_avg: float | No
                                "Remove or defer lowest-ranked stories"))
 
     dor = story["definition_of_ready"]
-    min_ac = next((d["acceptance_criteria_min"] for d in dor if isinstance(d, dict)), 2)
-    has = lambda name: name in dor  # noqa: E731
+    has = lambda name: dor_item(dor, name)[0]  # noqa: E731
+    # Absent from the rules means not enforced. (Before, a missing item silently defaulted to 2 criteria.)
+    min_ac = dor_item(dor, "acceptance_criteria_min")[1].get("value", 2) if has("acceptance_criteria_min") else 0
+    comp_on, comp_cfg = dor_item(dor, "component_present")
+    comp_except = {t.lower() for t in comp_cfg.get("except_types", ["Epic"])}
+    time_on, time_cfg = dor_item(dor, "no_time_logged_before_sprint_tagging")
+    sub_on, sub_cfg = dor_item(dor, "required_subtasks")
+    sub_types = sub_cfg.get("types", ["SDT", "TCC", "TCE"])
+    sub_apply = {t.lower() for t in sub_cfg.get("applies_to", ["Story"])}
+    time_basis = time_cfg.get("basis", "started")
+    if time_basis not in ("started", "created"):
+        raise ValueError("no_time_logged_before_sprint_tagging.basis must be started or created")
     for i in work:
         if has("persona_or_description") and len(i.description.strip()) < 20:
             out.append(Finding("dor_description", "fail", i.key, "Description empty or under 20 characters",
@@ -127,6 +181,24 @@ def check_planning(sprint: Sprint, issues: list[Issue], velocity_avg: float | No
         if has("no_blocking_open_question") and jira_cfg["open_question_label"] in i.labels:
             out.append(Finding("dor_open_question", "fail", i.key,
                                f"Label '{jira_cfg['open_question_label']}' present", "Resolve before committing"))
+        if has("assignee_present") and not i.assignee:
+            out.append(Finding("dor_assignee", "fail", i.key, "No assignee", "Assign an owner before the sprint starts"))
+        if has("fix_version_present") and not i.fix_versions:
+            out.append(Finding("dor_fix_version", "fail", i.key, "Fix version is empty", "Set the release this story ships in"))
+        if comp_on and i.type.lower() not in comp_except and not i.components:
+            out.append(Finding("dor_component", "fail", i.key, f"Component is empty on a {i.type}", "Set the component"))
+        if sub_on and i.type.lower() in sub_apply:
+            have = {t.lower() for t in i.subtask_types}
+            missing = [t for t in sub_types if t.lower() not in have]
+            if missing:
+                held = ", ".join("%s x%d" % (t, i.subtask_types.count(t)) for t in sorted(set(i.subtask_types))) or "none"
+                finding = Finding("dor_required_subtasks", "fail", i.key,
+                                  f"Missing sub-task type(s): {', '.join(missing)} (sub-tasks found: {held})",
+                                  f"Create the {', '.join(missing)} sub-task(s) under the story")
+                finding.waived = _exemption(i, sub_cfg)  # a NO-QA story is reported as waived, never silently skipped
+                out.append(finding)
+        if time_on:
+            out += _time_before_sprint(i, time_basis)
         if not i.assignee and i.status_category != "new":
             out.append(Finding("unassigned_started", "warn", i.key, f"Status '{i.status}' but no assignee",
                                "Assign an owner"))

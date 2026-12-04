@@ -12,7 +12,7 @@ RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
 
 DEFAULTS: dict = {
     "team": "default",
-    "sprint_length_days": 14,
+    "sprint_length_days": 14,  # calendar days (the last 8 sprints on the Tech board ran 13 to 14); a quarter fits 6 sprints + 6 to 8 spare days
     "jira": {  # custom field ids differ per Jira site: set these in the team file
         "story_points_field": "customfield_10016",
         "acceptance_criteria_field": None,  # None: look for Given/When/Then in the description
@@ -53,7 +53,9 @@ DEFAULTS: dict = {
         "escalate_after_days": 15,  # Excel to Compliance Officer and Development Lead from this day
         "min_page_chars": 200,  # a page shorter than this counts as empty
         "index_space": "",  # Confluence space key of the document index
-        "index_page_title": "Release {version}",  # title of each release's index page
+        "index_root_id": "",  # id of the folder/page that holds the required items
+        "doc_title_prefix": "{version} - ",  # per-release child pages start with this
+        "release_name_pattern": "",  # regex on Jira version names that need documents; empty = all
         "recipients": {"scrum_master": "", "compliance_officer": "", "development_lead": ""},
         "required": [
             {"name": "Network Architecture", "type": "page", "group": "Architecture and design"},
@@ -68,6 +70,20 @@ DEFAULTS: dict = {
             {"name": "Knowledge Base", "type": "page", "group": "Quality and release"},
         ],
     },
+    "release_planning": {  # designed, not built yet: see .claude/skills/quarterly-release-planner
+        "cadence": "quarterly",  # one release per calendar quarter
+        "buffer_pct": 15,  # share of velocity held back as buffer
+        "approver": "po",  # the Product Owner approves the release plan before any sprint is planned
+        "channel": "teams",  # plan is sent as a table to Microsoft Teams (webhook URL in TEAMS_WORKFLOW_URL)
+        "recipients": {"product_owner": ""},
+        "release_name_pattern": "R{year}-Q{quarter}",  # proposed
+        "slice_label_prefix": "slice-",  # slice-1 = the epic's MVP, slice-2 the next slice, and so on
+        "layer_markers": ["front", "backend", "admin", "web portal", "web channel", "mobile"],  # found in story titles
+        "dependency_link_types": ["Blocks"],  # shown in Jira as "is blocked by"; epic and Relates links are not dependencies
+        "partial_feature_label": "feature-flag",  # an unfinished part may ship only with this label (off by default)
+        "enabler_label": "enabler",  # operational work (deployments, upgrades, refactoring): outside the slice checks
+        "enabler_capacity_pct": None,  # share of capacity kept for enablers; set by the PO, the planner asks if unset
+    },
     "waivers": [],
 }
 
@@ -79,6 +95,38 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+KNOWN_DOR = {  # every Definition of Ready item the checks understand; anything else is a configuration error
+    "persona_or_description", "acceptance_criteria_min", "estimate_present", "epic_or_frs_link",
+    "no_blocking_open_question", "assignee_present", "fix_version_present", "component_present",
+    "no_time_logged_before_sprint_tagging", "required_subtasks",
+}
+
+
+def dor_item(dor: list, name: str) -> tuple[bool, dict]:
+    """Is this Definition of Ready item listed, and with which parameters?
+    Items are plain names or one-key mappings: `- acceptance_criteria_min: 2` gives {"value": 2},
+    `- component_present: {except_types: [Epic]}` gives that mapping. Looked up by name, never by position."""
+    for d in dor or []:
+        if d == name:
+            return True, {}
+        if isinstance(d, dict) and name in d:
+            v = d[name]
+            return True, (v if isinstance(v, dict) else {"value": v})
+    return False, {}
+
+
+def validate_rules(rules: dict, source: str = "") -> None:
+    """Fail loudly on Definition of Ready items the checks do not know, instead of ignoring them silently."""
+    unknown = []
+    for d in rules.get("story", {}).get("definition_of_ready", []) or []:
+        for key in ([d] if isinstance(d, str) else list(d) if isinstance(d, dict) else [repr(d)]):
+            if key not in KNOWN_DOR:
+                unknown.append(key)
+    if unknown:
+        raise ValueError(f"Unknown definition_of_ready item(s) in {source or 'rules'}: {unknown}. "
+                         f"Known items: {sorted(KNOWN_DOR)}")
+
+
 def load_rules(team: str, path: Path | None = None) -> tuple[dict, str, str]:
     """Return (rules, version_hash, source). Falls back to the example file with a clear source label."""
     candidates = [path] if path else [RULES_DIR / f"{team}.yaml", RULES_DIR / "team-rules.example.yaml"]
@@ -86,6 +134,7 @@ def load_rules(team: str, path: Path | None = None) -> tuple[dict, str, str]:
         if p and Path(p).exists():
             raw = Path(p).read_text(encoding="utf-8")
             rules = _merge(DEFAULTS, yaml.safe_load(raw) or {})
+            validate_rules(rules, str(p))
             return rules, hashlib.sha256(raw.encode()).hexdigest()[:10], str(p)
     return copy.deepcopy(DEFAULTS), "defaults", "built-in defaults"
 

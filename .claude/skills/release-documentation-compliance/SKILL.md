@@ -10,7 +10,8 @@ A release is not finished until its documents are in Confluence. This skill find
 ## Inputs
 - Team (selects `rules/<team>.yaml`) and the Jira project key.
 - From the rules file, `release_documents:` the required list (name, type page or folder, group), the reminder days (7 and 14), the escalation day (15), the minimum content settings, and the recipients for the Scrum Master, Compliance Officer and Development Lead.
-- Where the index lives in Confluence: the space and the title of each release's index page (for example `Release {version}`), set in the rules file. If it is not configured, ask; do not guess.
+- Where the index lives in Confluence: the space key (`index_space`) and the id of the folder that holds the 10 required items (`index_root_id`), set in the rules file. For the pilot project this is the document-index space and the folder that holds the 10 items; the ids live in the team rules file. If it is not configured, ask; do not guess.
+- Which Jira versions need documents (`release_name_pattern`, a regex on the version name). Base releases such as `1.2.0` have documents; patch versions such as `1.2.0-Patch2` appear not to (their QA sign-offs live in another space). Confirm with the team.
 
 ## Required documents (the checklist is data, not code)
 | Group | Document | Type |
@@ -28,11 +29,13 @@ A release is not finished until its documents are in Confluence. This skill find
 
 ## Steps
 1. **Find releases to check (Jira, read-only).** Versions with `released = true`, not archived, whose release date is within the last 60 days (rules: `lookback_days`). Day 0 is the release date.
-2. **Find the index page** for that release in Confluence and list everything under it, pages and folders.
-3. **Match each required document** by title: ignore case, extra spaces and dash style. A document counts as **present** only if:
-   - a page of that title exists and has real content (more than `min_page_chars`, so an empty template does not pass), or
-   - a folder of that title exists and has at least one item inside.
-   Otherwise it is `missing`, or `empty` if the page or folder exists but has no content. Record the page id, URL, version and last-modified date as evidence.
+2. **List the index** (Confluence, read-only): all descendants of the index root folder, depth 3 or more, pages and folders. Use the descendants call, which was verified to list folders and their child pages. Do not use the `childTypes` field of search results: it is empty even for pages that have children.
+3. **Match each required document for the release.** The 10 required items sit once under the index root; each release adds its own child pages named `<version> - <document>` (for example `1.2.0 - Network Architecture` under `Network Architecture`). So for release `V`, a required document is **present** when the required item exists under the root and has a descendant whose title starts with `V - ` (ignore case, extra spaces and dash style, because titles vary: `1.1.0- SAST`, `Functional Release Note` vs `Release Notes`). Details by type:
+   - Pages with per-release children (Network Architecture, Functional Architecture, Epic List, User Story List, Release Notes, User Manual, Low Level Design Documents): a child titled `V - ...` with more than `min_page_chars` of content.
+   - Folders (High Level Design Document, Low Level Design Documents): a child folder or page titled `V - ...`, with at least one item inside a child folder.
+   - QA - App Security Reports: a child page `Release V (App Sec - Non Compliance Report)` or titled `V - ...`.
+   - Knowledge Base is not versioned (its children are AdminPanel and Fundamentals And Setup): present when the page exists and has children or content. Confirm this rule with the team.
+   Otherwise it is `missing`, or `empty` if the item exists but has no content. Record the page ids, titles and last-modified dates as evidence.
 4. **Decide the action from the days since release (code, not the LLM):**
    | Days since release | Documents missing | Action |
    |---|---|---|

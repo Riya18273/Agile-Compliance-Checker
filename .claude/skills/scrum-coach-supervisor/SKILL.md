@@ -19,6 +19,7 @@ Routes and sequences. Does no analysis itself.
 | report, roll-up, trends | `coaching-report` |
 | release overdue, release date passed, not marked released | `release-overdue-watch` |
 | release documents, documentation complete, document index | `release-documentation-compliance` |
+| plan the release, quarterly plan, next quarter, release scope | `quarterly-release-planner` |
 
 If the request fits more than one agent, run them in this order: planning -> daily -> refinement -> review/retro -> metrics -> report. If it fits none, ask one clarifying question.
 

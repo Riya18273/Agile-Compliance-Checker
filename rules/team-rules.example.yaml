@@ -1,6 +1,6 @@
 # One file per team: rules/<team>.yaml. Findings are measured against THESE rules only.
 team: example-team
-sprint_length_days: 14
+sprint_length_days: 14       # calendar days; a quarter fits 6 sprints + 6 to 8 spare days
 velocity:
   window_sprints: 3
   tolerance_pct: 10          # commitment may exceed average velocity by this much
@@ -13,6 +13,18 @@ story:
     - estimate_present
     - epic_or_frs_link
     - no_blocking_open_question
+    - assignee_present
+    - fix_version_present
+    - component_present:               # every story, task and bug; never epics or sub-tasks
+        except_types: [Epic]
+    - no_time_logged_before_sprint_tagging:   # no work log dated before the issue was first added to a sprint
+        basis: started                 # started = date of the work; created = date the time was entered
+    - required_subtasks:               # every story needs one sub-task of each of these issue types
+        types: [SDT, TCC, TCE]         # Scrum Development Task, Test Case Creation, Test Case Execution
+        applies_to: [Story]
+        exempt_markers: [no-qa]        # title marker such as [NO-QA]: reported as waived, not as a failure
+        exempt_labels: [no-qa]         # or a Jira label
+    
 daily:
   stale_days: 3              # working days without update
   blocked_escalation_days: 2
@@ -28,12 +40,27 @@ release:
   fail_after_days: 3         # warn until then, fail from then on
   remind_every_days: 1       # do not notify the same release more often than this
   scrum_master: ""           # name used in the reminder message (the webhook decides who gets it)
-release_documents:           # designed, not built yet; the 10 required documents are the built-in default list
+release_planning:            # designed, not built yet: .claude/skills/quarterly-release-planner
+  cadence: quarterly         # one release per calendar quarter
+  buffer_pct: 15             # share of velocity held back as buffer
+  approver: po               # the Product Owner approves the release plan before any sprint is planned
+  channel: teams             # plan goes to Microsoft Teams as a table; webhook URL in env TEAMS_WORKFLOW_URL
+  recipients: {product_owner: ""}
+  release_name_pattern: "R{year}-Q{quarter}"   # proposed
+  slice_label_prefix: "slice-"      # slice-1 = the epic MVP, slice-2 the next slice, and so on
+  layer_markers: [front, backend, admin, web portal, web channel, mobile]   # looked for in story titles, e.g. [Front]
+  dependency_link_types: [Blocks]   # shown in Jira as "is blocked by"; epic and Relates links are not dependencies
+  partial_feature_label: feature-flag   # an unfinished part may ship only with this label (switched off by default)
+  enabler_label: enabler            # operational work (deployments, upgrades, refactoring): outside the slice checks
+  enabler_capacity_pct:             # share of capacity kept for enablers; the PO sets it, the planner asks if empty
+release_documents:          # designed, not built yet; the 10 required documents are the built-in default list
   lookback_days: 60
   reminder_days: [7, 14]     # Scrum Master reminders, days after the Jira release date
   escalate_after_days: 15    # Excel to Compliance Officer and Development Lead
   min_page_chars: 200        # a page shorter than this counts as empty
   index_space: ""            # Confluence space key of the document index
-  index_page_title: "Release {version}"
+  index_root_id: ""          # id of the folder/page that holds the required items
+  doc_title_prefix: "{version} - "   # per-release child pages start with this
+  release_name_pattern: ""   # regex on Jira version names that need documents; empty = all
   recipients: {scrum_master: "", compliance_officer: "", development_lead: ""}
 waivers: []                  # e.g. - {rule: stale_days, issue: KEY-12, reason: waiting on vendor, until: 2026-12-20}
