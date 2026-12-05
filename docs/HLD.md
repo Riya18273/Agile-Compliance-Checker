@@ -250,7 +250,7 @@ Status as of 2026-12-03. "Tested" means unit tests with no network. Nothing has 
 | Connection check | `agent/doctor.py` | Built. Checks credentials, board, custom field ids, sample issues |
 | Supervisor | `cli.py route` | Simple keyword router only. Fixed 2026-12-03 so "backlog" and "refinement" are matched before "ready" |
 | Release Overdue Watch | `agent/checks.py check_releases`, `agent/notify.py`, `cli.py releases`, `agent/jira.py versions` | Built and tested with mocks (23 tests). Dry run by default; `--send` posts to a webhook and records the sent date so a release is not notified twice within `remind_every_days`. The only outbound action in the project |
-| Release Documentation Compliance | `.claude/skills/release-documentation-compliance/SKILL.md`, `release_documents` in `agent/rules.py` | Designed, not built. Required-document list, timeline (day 7, 14, 15) and recipients are rules data. Needs the open questions below |
+| Release Documentation Compliance | `.claude/skills/release-documentation-compliance/SKILL.md`, `release_documents` in `agent/rules.py` | Built 2026-12-05: `agent/release_docs.py` and `python -m agent.cli docs` (dry run unless `--send`). Required-document list, timeline (day 7, 14, 15) and recipients are rules data. Mocked tests only; the Confluence v2 descendants call was verified through a connector, not through this client. The Excel is written to `reports/`; the webhook sends text only (see open question 8) |
 | Quarterly Release Planner | `.claude/skills/quarterly-release-planner/SKILL.md`, `release_planning` and `sprint_length_days: 14` in `agent/rules.py` | Planning core built and tested (`agent/release_plan.py`, 17 tests): quarter dates, 14-day sprints (Q1 2027: 6 sprints, 6 spare days for hardening), capacity with buffer and enabler share, scope with dependency closure, sprint fill, feature coverage. The Teams card generator (`agent/teams_card.py`, 8 tests) builds an Adaptive Card with three tables (release summary, scope by feature, provisional sprints) plus the PO's decisions, in an information-only variant for a webhook and a variant with Approve and Request changes buttons for a Power Automate approval step; the R2027-Q1 card is 12 KB (limit 28 KB) and renders without errors in the Adaptive Cards library, but has not been tried in your own Teams. Not wired to Jira, Teams or the CLI; sending, PO approval capture and Jira writes are still designed only. Needs the open decisions below |
 | Refinement Auditor, Review / Retro Checker, Sprint Metrics, Coaching Report | `.claude/skills/*/SKILL.md` only | Designed, not built. The CLI prints "not built yet" |
 
@@ -262,11 +262,12 @@ Status as of 2026-12-03. "Tested" means unit tests with no network. Nothing has 
 5. **Velocity** is computed from done issues currently in each closed sprint, so issues moved out later are not counted. Reports state this.
 6. **Calendar:** weekends are excluded from "working days"; holidays and leave are not modelled.
 7. **Dependencies:** `beautifulsoup4`, `pyyaml`, `langgraph` and `langchain-anthropic` must be installed (`pip install -r requirements.txt`).
-8. **Open questions for Release Documentation Compliance** (needed before it can be built):
+8. **Open questions for Release Documentation Compliance** (the check is built; these still need a team answer):
    - Where is the document index? One page per release (title pattern, parent space), or one index for all releases?
    - Does a Confluence folder count as present only when it has at least one item inside? Is a page with fewer than 200 characters "empty"?
    - How are the Excel and the messages delivered? A webhook cannot carry an attachment, so the choices are e-mail (SMTP or Microsoft Graph) or uploading the Excel to SharePoint and sending the link.
    - Who are the Scrum Master, Compliance Officer and Development Lead per team or project, and who maintains that list?
+   - Decided in code (change if the team disagrees): a release first seen after day 15 gets the Excel once and no reminders; a late first run after day 7 sends one reminder, not two.
    - Day 0: Jira stores only a release date, not the moment a version was marked released. Is the release date acceptable as the start of the 15 days?
    - After day 15: one Excel only, or weekly updates until the documents are complete?
    - Whether Confluence folders are listed by the content API on this site must be tested with the doctor before relying on it.

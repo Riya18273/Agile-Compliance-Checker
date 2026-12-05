@@ -53,13 +53,14 @@ release_planning:            # designed, not built yet: .claude/skills/quarterly
   partial_feature_label: feature-flag   # an unfinished part may ship only with this label (switched off by default)
   enabler_label: enabler            # operational work (deployments, upgrades, refactoring): outside the slice checks
   enabler_capacity_pct:             # share of capacity kept for enablers; the PO sets it, the planner asks if empty
-release_documents:          # designed, not built yet; the 10 required documents are the built-in default list
+release_documents:          # python -m agent.cli docs; the 10 required documents are the built-in default list
   lookback_days: 60
   reminder_days: [7, 14]     # Scrum Master reminders, days after the Jira release date
   escalate_after_days: 15    # Excel to Compliance Officer and Development Lead
   min_page_chars: 200        # a page shorter than this counts as empty
   index_space: ""            # Confluence space key of the document index
   index_root_id: ""          # id of the folder/page that holds the required items
+  index_root_type: folder    # folder or page
   doc_title_prefix: "{version} - "   # per-release child pages start with this
   release_name_pattern: ""   # regex on Jira version names that need documents; empty = all
   recipients: {scrum_master: "", compliance_officer: "", development_lead: ""}

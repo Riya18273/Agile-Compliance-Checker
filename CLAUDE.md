@@ -7,7 +7,7 @@ Agile Compliance Assistant: agents for Agile coaches on Jira and Confluence. Two
 - **FRS-to-Stories** (LangGraph, `run.py`): reads an FRS from Confluence space TPE, verifies the template, writes INVEST stories, ranks, estimates (Fibonacci), splits stories above the threshold, adds Scrum Master advice, waits for human approval, exports Markdown/JSON.
 - **Compliance agents** (`python -m agent.cli`): Sprint Planning Compliance and Daily Scrum Health, plain rule checks over Jira data. The LLM only phrases an optional summary (`--explain`).
 
-Skills live in `.claude/skills/<name>/SKILL.md` (11 of them). Only frs-to-stories, sprint-planning-compliance, daily-scrum-health and release-overdue-watch have code; quarterly-release-planner has its planning core in `agent/release_plan.py` (tested, not yet wired to Jira, Teams or the CLI); the others (including release-documentation-compliance) are designed, not built. To learn how a skill is written, read `docs/HOW-TO-WRITE-A-SKILL.md`.
+Skills live in `.claude/skills/<name>/SKILL.md` (11 of them). Only frs-to-stories, sprint-planning-compliance, daily-scrum-health, release-overdue-watch and release-documentation-compliance (`agent/release_docs.py`, `python -m agent.cli docs`) have code; quarterly-release-planner has its planning core in `agent/release_plan.py` (tested, not yet wired to Jira, Teams or the CLI); the others are designed, not built. To learn how a skill is written, read `docs/HOW-TO-WRITE-A-SKILL.md`.
 
 ## Commands
 ```
@@ -17,12 +17,13 @@ python -m agent.doctor --team <team> --board <id>         # checks Jira/Confluen
 python -m agent.cli planning --team <team> --board <id> [--explain]
 python -m agent.cli daily    --team <team> --board <id> [--explain]
 python -m agent.cli releases --team <team> --project <KEY> [--send]   # releases past their date and not marked released; dry run unless --send
+python -m agent.cli docs     --team <team> --project <KEY> [--send]   # required release documents in the Confluence index; dry run unless --send
 python run.py --title "<FRS title>" --team <team>
 ```
 Env vars (never in files): `JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN`, `CONFLUENCE_BASE_URL CONFLUENCE_EMAIL CONFLUENCE_API_TOKEN`, `ANTHROPIC_API_KEY`, `RELEASE_NOTIFY_WEBHOOK_URL` (only for `releases --send`), optional `AGENT_MODEL_SMALL/MID/STRONG`.
 
 ## Layout
-- `agent/nodes.py, graph.py, state.py` FRS graph. `agent/checks.py` pure rule checks. `agent/rules.py` team rules loader (one source for split threshold and point scale). `agent/jira.py`, `agent/confluence.py` read-only clients over `agent/retry.py`. `agent/models.py` model tiers. `agent/audit.py` one JSON per run in `runs/`. `agent/doctor.py` connection check. `agent/cli.py` router and reports. `agent/release_plan.py` quarterly release planning core: quarter dates, 14-day sprints, capacity, scope with dependency closure, sprint fill, feature coverage (pure functions). `agent/teams_card.py` builds the Teams Adaptive Card (tables) for a release plan; it sends nothing.
+- `agent/nodes.py, graph.py, state.py` FRS graph. `agent/checks.py` pure rule checks. `agent/rules.py` team rules loader (one source for split threshold and point scale). `agent/jira.py`, `agent/confluence.py` read-only clients over `agent/retry.py`. `agent/models.py` model tiers. `agent/audit.py` one JSON per run in `runs/`. `agent/doctor.py` connection check. `agent/cli.py` router and reports. `agent/release_docs.py` release documents: title matching, timeline (day 7, 14, 15), state, messages, Excel (pure functions; the Confluence listing is `confluence.descendants`). `agent/release_plan.py` quarterly release planning core: quarter dates, 14-day sprints, capacity, scope with dependency closure, sprint fill, feature coverage (pure functions). `agent/teams_card.py` builds the Teams Adaptive Card (tables) for a release plan; it sends nothing.
 - `rules/team-rules.example.yaml` is the only committed rules file; real `rules/<team>.yaml` are git-ignored.
 
 ## Design rules (keep these when changing code)

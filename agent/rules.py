@@ -47,13 +47,14 @@ DEFAULTS: dict = {
         "remind_every_days": 1,  # do not notify the same release more often than this
         "scrum_master": "",  # name used in the message; the webhook decides who receives it
     },
-    "release_documents": {  # designed, not built yet: see .claude/skills/release-documentation-compliance
+    "release_documents": {  # built: agent/release_docs.py, python -m agent.cli docs
         "lookback_days": 60,  # only check releases whose date is within this many days
         "reminder_days": [7, 14],  # Scrum Master reminders, days after the release date
         "escalate_after_days": 15,  # Excel to Compliance Officer and Development Lead from this day
         "min_page_chars": 200,  # a page shorter than this counts as empty
         "index_space": "",  # Confluence space key of the document index
         "index_root_id": "",  # id of the folder/page that holds the required items
+        "index_root_type": "folder",  # folder or page
         "doc_title_prefix": "{version} - ",  # per-release child pages start with this
         "release_name_pattern": "",  # regex on Jira version names that need documents; empty = all
         "recipients": {"scrum_master": "", "compliance_officer": "", "development_lead": ""},

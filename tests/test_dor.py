@@ -38,6 +38,14 @@ def rule_names(findings):
     return sorted(f.rule for f in findings)
 
 
+class SubtaskTypesAreNotStoriesTest(unittest.TestCase):
+    def test_sdt_tcc_tce_issues_are_not_checked_as_stories(self):
+        # Found on a live sprint: a sub-task of type SDT was reported as a story with no estimate or criteria.
+        subs = [issue("K-%d" % n, type=t, points=None, description="", epic=None) for n, t in enumerate(("SDT", "TCC", "TCE"), 2)]
+        found = checks.check_planning(SPRINT, [issue()] + subs, 30.0, rules_with("estimate_present", "assignee_present"), TODAY)
+        self.assertEqual([f for f in found if f.issue_key in ("K-2", "K-3", "K-4")], [])
+
+
 class RulesFileTest(unittest.TestCase):
     def test_example_file_loads_with_all_new_items(self):
         rules, _, _ = load_rules("x", EXAMPLE)

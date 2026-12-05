@@ -125,7 +125,10 @@ def check_planning(sprint: Sprint, issues: list[Issue], velocity_avg: float | No
     story = rules["story"]
     jira_cfg = rules["jira"]
     keys = {i.key for i in issues}
-    work = [i for i in issues if i.type.lower() not in ("epic", "sub-task", "subtask")]
+    sub_names = {"epic", "sub-task", "subtask"}
+    _on, _cfg = dor_item(story.get("definition_of_ready", []) or [], "required_subtasks")
+    sub_names |= {t.lower() for t in _cfg.get("types", ["SDT", "TCC", "TCE"])}  # these are sub-tasks, not stories
+    work = [i for i in issues if i.type.lower() not in sub_names]
 
     if not sprint.goal.strip():
         out.append(Finding("sprint_goal", "fail", None, f"Sprint '{sprint.name}' has no goal",

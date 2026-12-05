@@ -7,6 +7,12 @@ description: After a Jira release is marked released, check that the 10 required
 
 A release is not finished until its documents are in Confluence. This skill finds released versions with missing documents and escalates on a fixed timeline.
 
+## How to run it
+```
+python -m agent.cli docs --team <team> --project <KEY> [--send]
+```
+Code: `agent/release_docs.py` (matching, timeline, state, messages, Excel) and `confluence.descendants` (the listing). Dry run by default: it prints each message and writes the Excel to `reports/`. `--send` posts the text messages to the webhook (`RELEASE_NOTIFY_WEBHOOK_URL`) and records them in `runs/release_doc_notifications.json`, so nothing goes out twice. The webhook cannot carry the Excel, so attach it when forwarding. Behaviour on first runs: a release already past day 15 gets the Excel once and no reminders; a first run after day 7 sends one reminder, not two. Tested with mocked data only: run `python -m agent.doctor` and one dry run before trusting it.
+
 ## Inputs
 - Team (selects `rules/<team>.yaml`) and the Jira project key.
 - From the rules file, `release_documents:` the required list (name, type page or folder, group), the reminder days (7 and 14), the escalation day (15), the minimum content settings, and the recipients for the Scrum Master, Compliance Officer and Development Lead.

@@ -39,3 +39,26 @@ def fetch_frs(space: str, title: str | None = None, page_id: str | None = None) 
     text = _storage_to_text(page["body"]["storage"]["value"])
     source = {"id": page["id"], "title": page["title"], "version": page["version"]["number"]}
     return text, source
+
+
+def descendants(root_id: str, root_type: str = "folder", depth: int = 3) -> list[dict]:
+    """All descendants of a folder or page (v2 API, read-only): [{id, type, title, parentId, depth}], following the cursor.
+    Do not rely on the childTypes field of search results: it is empty even for pages that have children."""
+    kind = "folders" if root_type == "folder" else "pages"
+    out, cursor = [], None
+    while True:
+        params = {"depth": depth, "limit": 250}
+        if cursor:
+            params["cursor"] = cursor
+        data = _get(f"/api/v2/{kind}/{root_id}/descendants", params)
+        out.extend(data.get("results", []))
+        nxt = (data.get("_links") or {}).get("next")
+        if not nxt or "cursor=" not in nxt:
+            return out
+        cursor = nxt.split("cursor=")[1].split("&")[0]
+
+
+def page_text_length(page_id: str) -> int:
+    """Length of a page's text, to tell an empty page from a real one."""
+    page = _get(f"/rest/api/content/{page_id}", {"expand": "body.storage"})
+    return len(_storage_to_text(page["body"]["storage"]["value"]))
