@@ -250,3 +250,13 @@ class RunnerIntegrationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UploadContentTypeTests(unittest.TestCase):
+    """Confluence answered 415 to a replaced attachment whose upload part had no content type (seen live, 8 Dec 2026)."""
+
+    def test_known_files_get_an_explicit_type(self):
+        from agent.confluence_writer import _mime
+        self.assertEqual(_mime("a/overdue.csv"), "text/csv")
+        self.assertIn("spreadsheetml", _mime("overdue.XLSX"))
+        self.assertEqual(_mime("x.bin"), "application/octet-stream")

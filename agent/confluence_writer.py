@@ -18,6 +18,14 @@ import requests
 TOKEN_ENV = "CONFLUENCE_WRITE_TOKEN"
 
 
+
+_MIME = {".csv": "text/csv", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+
+def _mime(path) -> str:
+    """An explicit content type for the uploaded part: Confluence answers 415 to a replaced attachment when the part has none."""
+    return _MIME.get(Path(path).suffix.lower(), "application/octet-stream")
+
 class PublishError(RuntimeError):
     pass
 
@@ -117,7 +125,7 @@ class ConfluenceWriter:
 
     def attach(self, page_id: str, path: Path) -> None:
         with open(path, "rb") as f:
-            self._call("post", f"/rest/api/content/{page_id}/child/attachment", files={"file": (Path(path).name, f)},
+            self._call("post", f"/rest/api/content/{page_id}/child/attachment", files={"file": (Path(path).name, f, _mime(path))},
                        headers={"X-Atlassian-Token": "no-check"})
 
     def publish(self, bundle: dict, space_key: str, allowed: list[str], parent_page_id: str | None = None,
@@ -175,8 +183,8 @@ class ConfluenceWriter:
 
     def replace_attachment(self, page_id: str, att_id: str, path: Path) -> None:
         with open(path, "rb") as f:
-            self._call("post", f"/rest/api/content/{page_id}/child/attachment/{att_id}/data", files={"file": (Path(path).name, f)},
-                       headers={"X-Atlassian-Token": "no-check"})
+            self._call("post", f"/rest/api/content/{page_id}/child/attachment/{att_id}/data", files={"file": (Path(path).name, f, _mime(path))},
+                       data={"minorEdit": "true"}, headers={"X-Atlassian-Token": "no-check"})
 
     def refresh(self, bundle: dict, space_key: str, allowed: list[str], managed: list[str], message: str = "Automatic refresh by the compliance helper") -> list[Action]:
         """Update the pages of a bundle in place (a new page version each) and replace their attachments (a new attachment version each).
