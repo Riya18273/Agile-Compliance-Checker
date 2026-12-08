@@ -187,7 +187,9 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
       dedupe: one_message_per_version_per_day   # decided by me ("as appropriate"): when both tracks are due the same day, send one message
       after_release: {reminder_days: [7, 14], escalate_after_days: 15}   # as in release_documents above
       on_sprint_complete:
-        trigger: sprint_completed   # which sprint is not decided: default is any sprint completed while a released version still lacks documents
+        trigger: sprint_completed   # a ladder starts for a released version that lacks documents when a sprint has been completed (built 8 Dec)
+        trigger_window_days: 14     # a sprint completed within this many days starts the ladders; started ladders then run on their own
+        latest_releases: 3          # how many of the latest released base versions are checked
         reminders: {every_days: 7, times: 2, channel: release}
         escalation: {times: 2, every_days: 7, channel: escalation}    # spacing is a default. CONFIRM
     prd_to_story:            # was FRS to Stories

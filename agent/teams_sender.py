@@ -85,7 +85,7 @@ def stages_for(job: str, cfg: dict) -> tuple[list[dict], dict | None]:
 
 def due(job: str, cfg: dict, entry: dict | None, today: date, working_days: list[str]) -> list[Due]:
     """What is due today for one item. The current stage is the first one not used up; a stage repeats every `every_days`;
-    the first post of a later stage is due the next day. A parallel escalation fires once the item has been open `after_days`."""
+    the first post of a later stage waits that stage's own spacing after the previous post. A parallel escalation fires once the item has been open `after_days`."""
     if DAYS[today.weekday()] not in working_days:
         return []
     stages, parallel = stages_for(job, cfg)
@@ -100,8 +100,8 @@ def due(job: str, cfg: dict, entry: dict | None, today: date, working_days: list
         mine = [date.fromisoformat(p["date"]) for p in posts if p["stage"] == i]
         if mine:
             ok = (today - max(mine)).days >= max(st["every_days"], 1)
-        else:
-            ok = last_any is None or (today - last_any).days >= 1
+        else:     # the first post of a later stage waits that stage's own spacing after the previous post (at least a day)
+            ok = last_any is None or (today - last_any).days >= (max(st["every_days"], 1) if i > 0 else 1)
         if ok:
             out.append(Due(st["channel"], i, "post %d of %s to %s" % (n + 1, cap if cap is not None else "until resolved", st["channel"])))
         break

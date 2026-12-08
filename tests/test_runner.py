@@ -203,7 +203,7 @@ class CliTest(unittest.TestCase):
         out, code, boom = self.run_cmd(FakeJira(fail_versions=True), preview=True)
         self.assertEqual(code, 1)
         self.assertIn("overdue_release failed", out)
-        self.assertIn("escalation alert: 2 job(s) failed: overdue_release, weekly_summary", out)   # the weekly summary also reads the versions
+        self.assertIn("escalation alert: 3 job(s) failed: overdue_release, release_documents, weekly_summary", out)   # these three jobs all read the versions
         self.assertNotIn("SECRET", out)                                # an address in an error never reaches the report
         self.assertNotIn("secret.example.test", out)
         self.assertIn("<address>", out)
@@ -222,8 +222,8 @@ class CliTest(unittest.TestCase):
         self.assertIn("Weekly compliance summary", out)
 
     def test_skipped_jobs_are_named(self):
-        out, _, _ = self.run_cmd(FakeJira(), jobs="release_documents,weekly_summary", preview=True)
-        self.assertIn("Not built yet, skipped: release_documents", out)
+        out, _, _ = self.run_cmd(FakeJira(), jobs="prd_to_story,weekly_summary", preview=True)
+        self.assertIn("Not built yet, skipped: prd_to_story", out)
 
     def test_apply_without_the_webhook_variables_posts_nothing_and_fails(self):
         out, code, boom = self.run_cmd(FakeJira(), apply=True, preview=True)

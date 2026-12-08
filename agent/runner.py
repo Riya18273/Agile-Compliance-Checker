@@ -11,8 +11,8 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "weekly_summary", "data_quality"]
-NOT_BUILT = ["release_documents", "prd_to_story", "release_plan"]
+SUPPORTED = ["daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "weekly_summary", "data_quality"]
+NOT_BUILT = ["prd_to_story", "release_plan"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
 # What a rule id means to a person who reads the card.
@@ -80,6 +80,16 @@ def version_link(project: str, v) -> str:
     return f"[{v.name}]({url})" if url else v.name
 
 
+def index_url(rules: dict) -> str:
+    """The document index in Confluence, for a button: only when the Confluence address and the index settings are set."""
+    cfg = rules["release_documents"]
+    base = os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/")
+    if not (base.startswith("https://") and cfg.get("index_space") and cfg.get("index_root_id")):
+        return ""
+    kind = "folder" if cfg.get("index_root_type", "folder") == "folder" else "pages"
+    return f"{base}/spaces/{cfg['index_space']}/{kind}/{cfg['index_root_id']}"
+
+
 def load_doc_pages(rules: dict) -> list:
     """All descendants of the document index in Confluence (read only)."""
     from . import confluence, release_docs
@@ -97,6 +107,8 @@ class Context:
         self.jira, self.rules, self.board, self.project, self.today, self.now = jira, rules, board, project, today, now
         self.doc_pages = doc_pages or (lambda: load_doc_pages(rules))
         self.problems: list[str] = []      # parts of a message that could not be read: reported and alerted, never silent
+        self.state: dict = {}              # the post counters, so a job knows which items already started their ladder
+        self.preview = False
         self._sprint = False
         self._issues = None
         self._velocity = False
@@ -127,6 +139,12 @@ class Context:
         if not self.sprint:
             return []
         return [f for f in checks.check_planning(self.sprint, self.issues, self.velocity, self.rules, self.today) if f.severity == "fail" and not f.waived]
+
+    def recent_completed_sprint(self, window_days: int):
+        """The most recently completed sprint if it was completed within `window_days` of today, else None."""
+        done = [s for s in self.jira.sprints(self.board, "closed")[-3:] if s.complete]
+        latest = max(done, key=lambda s: s.complete, default=None)
+        return latest if latest and 0 <= (self.today - latest.complete.date()).days <= window_days else None
 
     def sprint_findings(self):
         """Sprint timing findings: the active sprint and the last few closed ones."""
@@ -244,6 +262,27 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return [{"job": job, "key": f"{year}-W{week:02d}", "title": "Weekly compliance summary", "columns": ["Area", "Open", "Detail"], "row": None,
                  "text": text, "rows_table": rows, "widths": [2, 1, 6],
                  "actions": jira_action(plan_keys, "items failing readiness") + (releases_action(ctx.project) if over else [])}]
+    if job == "release_documents":
+        cfg = jobs[job].get("on_sprint_complete") or {}
+        docs = ctx.docs_status(cfg.get("latest_releases", 3))
+        if docs is None:                       # the index could not be read: recorded in ctx.problems and alerted, never silent
+            return []
+        done = ctx.recent_completed_sprint(cfg.get("trigger_window_days", 14))
+        url = index_url(ctx.rules)
+        button = [{"title": "Open the document index", "url": url}] if url else []
+        why = (f"Sprint '{done.name}' was completed on {done.complete.date().isoformat()}. " if done else "") + \
+              "These released versions still lack required documents. The reminder repeats weekly, then goes to Escalation."
+        items = []
+        for d in docs:
+            if not d.missing:
+                continue
+            started = f"release_documents:{d.version}" in ctx.state
+            if not (ctx.preview or started or done):      # a ladder starts when a sprint completes, and then runs on its own
+                continue
+            items.append({"job": job, "key": d.version, "title": "Release documents", "columns": ["Release", "Released", "Missing", "Which documents"],
+                          "widths": [2, 2, 1, 6], "row": [d.version, d.release_date.isoformat(), f"{len(d.missing)} of {len(d.results)}", _names(d.missing, 4)],
+                          "text": why, "actions": button})
+        return items
     if job == "sprint_closure_watch":
         return [{"job": job, "key": f"{f.issue_key}:{f.rule}", "title": "Sprint closure watch", "columns": ["Check", "What we found", "What to do"], "widths": [2, 6, 4],
                  "row": [label(f.rule), f.evidence, f.suggestion], "text": "Sprint timing against the agreed rules."}

@@ -372,6 +372,8 @@ def run_runner(a) -> None:
     failures: list = []
     unbuilt = [j for j in wanted if j in runner.NOT_BUILT]
     ctx = runner.Context(JiraClient(), rules, a.board, a.project, today, now)
+    ctx.preview = a.preview
+    ctx.state = teams_sender.load_state() if not a.preview else {}
     for job in [j for j in wanted if j not in runner.NOT_BUILT]:
         try:
             items += runner.build_items(job, ctx)
