@@ -93,6 +93,33 @@ class MalformedUrlTest(unittest.TestCase):
         self.assertEqual(env.malformed_urls({"JIRA_BASE_URL": "https://x.atlassian.net/ wiki"}), ["JIRA_BASE_URL"])
 
 
+class DiagnoseTest(unittest.TestCase):
+    def diag(self, text, name="CONF_WRITE_TOKEN"):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / ".env"
+            f.write_text(text, encoding="utf-8")
+            return env.diagnose_missing(name, f)
+
+    def test_each_cause_is_named_without_a_value(self):
+        self.assertIn("no line starts with CONF_WRITE_TOKEN=", self.diag("OTHER=1"))
+        self.assertIn("value is empty", self.diag("CONF_WRITE_TOKEN="))
+        self.assertIn("commented out", self.diag("# CONF_WRITE_TOKEN=abc"))
+        self.assertIn("commented out", self.diag("#CONF_WRITE_TOKEN=abc"))
+        self.assertIn("similar names in the file: CONF_API_TOKEN", self.diag("CONF_API_TOKEN=secret-value"))
+        self.assertNotIn("secret-value", self.diag("CONF_API_TOKEN=secret-value"))
+        self.assertIn("set in the file", self.diag("CONF_WRITE_TOKEN=abc"))
+
+    def test_a_value_pasted_on_its_own_line_is_noticed_without_showing_it(self):
+        out = self.diag("CONF_WRITE_TOKEN=" + chr(10) + "ATATT3xFfGF0-pasted-value=7E62EDBC" + chr(10) + "OTHER=1")
+        self.assertIn("value is empty", out)
+        self.assertIn("1 other line(s) are not in NAME=VALUE form", out)
+        self.assertNotIn("ATATT", out)
+        self.assertNotIn("7E62EDBC", out)
+
+    def test_a_missing_file_is_said(self):
+        self.assertIn("no .env file", env.diagnose_missing("X", Path("missing-dir/.env")))
+
+
 class GitTest(unittest.TestCase):
     def test_gitignore_lists_env(self):
         self.assertTrue(env.gitignore_covers_env(ROOT))

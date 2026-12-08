@@ -106,3 +106,24 @@ def malformed_urls(environ=None) -> list[str]:
     environ = os.environ if environ is None else environ
     ok = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/[^\s\"']*)?$")
     return [n for n, v in environ.items() if n.endswith("_URL") and v and n.startswith(("JIRA", "CONFLUENCE", "TEAMS", "RELEASE")) and not ok.match(v.strip())]
+
+
+def diagnose_missing(name: str, path: Path | None = None) -> str:
+    """Why a variable that should come from .env is not set: no such line, an empty value, a commented-out line, or a similar name. Never shows a value."""
+    path = Path(path) if path else ENV_FILE
+    if not path.exists():
+        return f"there is no .env file at {path}"
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    parsed = parse_env(chr(10).join(lines))
+    stray = [l for l in lines if l.strip() and not l.strip().startswith("#") and (("=" not in l) or not _NAME.match(l.split("=", 1)[0].replace("export ", "", 1).strip()) or len(l.split("=", 1)[0].strip()) > 40)]
+    extra = f"; {len(stray)} other line(s) are not in NAME=VALUE form (was a value pasted on its own line, below the name?)" if stray else ""
+    if name in parsed:
+        return ("the line is there but its value is empty" + extra) if not parsed[name] else "it is set in the file (a value in this PowerShell window may differ)"
+    for raw in lines:
+        t = raw.strip()
+        if t.startswith("#") and t.lstrip("# ").startswith(name):
+            return "the line is commented out with a # at the start"
+    key_part = name.split("_")[-1]
+    similar = [n for n in parsed if n != name and (key_part in n or name.split("_")[1] in n if len(name.split("_")) > 1 else False)]
+    hint = f"; similar names in the file: {', '.join(sorted(similar))}" if similar else ""
+    return f"no line starts with {name}={hint}{extra}"
