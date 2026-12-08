@@ -180,6 +180,8 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
       download:              # the card shows the table; CSV and Excel are attached to a Confluence page and linked from the card
         formats: [csv, xlsx]
         host: confluence_attachment
+        refresh: true          # rebuild the page and its CSV and Excel from live data on every real run
+        page_title: Overdue releases   # the page that is updated: it must be on confluence_writes.refresh_pages
       escalation: {channel: escalation, every_days: 2, max_posts: 4}   # after the 5 posts; stops after 4 escalation posts
     release_documents:       # two tracks run side by side; the old timeline is kept
       dedupe: one_message_per_version_per_day   # decided by me ("as appropriate"): when both tracks are due the same day, send one message
@@ -198,6 +200,7 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
       po_approval_first: false   # per your answer: plan page, then one notification to the Release team. The plan stays a proposal
 confluence_writes:           # built: agent/confluence_writer.py, python -m agent.cli confluence-publish (dry run unless --apply)
   space: TCOM               # test space TCOM, confirmed by the team. Never the production space M5R
+  refresh_pages: [Overdue releases]   # the only pages the refresh may update, as a new version each
   allowed_spaces: [TCOM]    # the writer refuses any other space
   parent_page_id:            # TODO: optional parent page inside the space for new pages
   private_space: true        # a new space is created private (visible only to its creator until shared)

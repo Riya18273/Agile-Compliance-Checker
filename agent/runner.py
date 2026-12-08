@@ -260,3 +260,50 @@ def build_items(job: str, ctx: Context) -> list[dict]:
                  "text": "How complete the sprint's items are, field by field. Each gap here is a Definition of Ready check that fails. Lowest first.",
                  "rows_table": table, "widths": [4, 1, 1, 6], "actions": jira_action(every_gap, "items with gaps")}]
     raise ValueError(f"Job '{job}' is not built in the runner")
+
+
+def snapshot_bundle(rules: dict, items: list[dict], project: str, now: datetime, out_dir) -> "Path":
+    """The Overdue releases page and its CSV and Excel files, from the same rows as the Teams card. Pure files, nothing is sent."""
+    from html import escape
+    from pathlib import Path
+    from . import confluence_pages as cp
+    cfg = rules["schedule"]["jobs"]["overdue_release"]["download"]
+    title = cfg.get("page_title", "Overdue releases")
+    columns = ["Version", "Due date", "Days late", "Severity", "Jira link"]
+    rows = []
+    for it in items:
+        name, due, late, sev = it["row"][0], it["row"][1], it["row"][2], it["row"][3]
+        plain = re.sub(r"^\[(.*?)\]\(.*\)$", r"\1", str(name))            # the card shows a Markdown link: the page and files get the plain name
+        link = re.match(r"^\[.*?\]\((.*)\)$", str(name))
+        rows.append([plain, due, late, sev, link.group(1) if link else ""])
+    stamp = now.strftime("%d %b %Y %H:%M")
+    note = (f"Updated automatically on {stamp}. Edits made here are overwritten at the next update; "
+            "earlier versions stay in the page history. Past the release date and not marked released in Jira.")
+    shown = [[cp.Html(f'<a href="{escape(r[4], quote=True)}">{escape(str(r[0]))}</a>') if r[4].startswith("https://") else r[0], r[1], r[2], r[3]] for r in rows]
+    html = f"<h1>{escape(title)}</h1><p>{escape(note)}</p>" + (cp.table_html(columns[:4], shown) if rows else "<p>No release is overdue.</p>")
+    page = {"title": title, "html": html, "parent": None, "tables": [{"name": "overdue_releases", "columns": columns, "rows": rows}]}
+    return cp.build_bundle(Path(out_dir), {"key": "", "name": ""}, [page])
+
+
+def refresh_overdue_snapshot(rules: dict, items: list[dict], project: str, now: datetime, apply: bool, preview: bool, out_dir, writer=None):
+    """Rebuild the page behind the download button. Returns (lines to print, ok, problem). A dry run only plans it; a preview never writes.
+    On any failure ok is False, so the card drops the download button instead of linking to stale data."""
+    from . import confluence_writer as cw
+    cfg = (rules["schedule"]["jobs"].get("overdue_release") or {}).get("download") or {}
+    if not cfg.get("refresh"):
+        return [], True, ""
+    cwrite = rules.get("confluence_writes") or {}
+    space = cwrite.get("space", "")
+    title = cfg.get("page_title", "Overdue releases")
+    if preview:
+        return [f"Snapshot refresh skipped in a preview ('{title}' is not touched)."], True, ""
+    try:
+        bundle = cw.load_bundle(snapshot_bundle(rules, items, project, now, out_dir))
+        if not apply:
+            cw.check_allowed(space, cwrite.get("allowed_spaces") or [])
+            return [a.line() for a in cw.plan(bundle, space)] + ["(dry run: the page and its files are not updated)"], True, ""
+        w = writer or cw.ConfluenceWriter.from_env()
+        acts = w.refresh(bundle, space, cwrite.get("allowed_spaces") or [], cwrite.get("refresh_pages") or [])
+        return [a.line() for a in acts], True, ""
+    except cw.PublishError as e:
+        return [f"[failed] snapshot refresh: {safe_error(e)}"], False, f"download page not refreshed: {safe_error(e)}"

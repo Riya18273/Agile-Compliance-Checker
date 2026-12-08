@@ -335,6 +335,6 @@ Status as of 2026-12-03. "Tested" means unit tests with no network. Nothing has 
 
 **Safety.** Every outbound action is a dry run unless `--apply` is given. A run heartbeat records real runs and alerts the Escalation channel when a working day has none. A failing job is reported and alerted; it never stays silent. Webhook addresses and tokens live only in `.env` or the shell; error text is cleaned before it reaches a report; duplicate or stale addresses are detected without showing them.
 
-**Confluence writes.** One writer, with a space allow list, a separate write token, private new spaces, no overwrites and an audit record. This is the only write path.
+**Confluence writes.** One writer, with a space allow list, a separate write token, private new spaces and an audit record. This is the only write path. Publishing never overwrites. A separate refresh mode updates an existing page as a new version, and only for titles on `confluence_writes.refresh_pages`; Confluence keeps the earlier versions. Each real run refreshes the Overdue releases page and its CSV and Excel from live data before posting the card, so the download button never points at stale data. If the refresh fails, the card shows no download link and an alert is raised.
 
 **Known gaps.** Release Documents as a scheduled job (needs a sprint-completed trigger), PRD/PPD to Story (never run with the real model), the Release Plan page and notice, and the rule blocks listed in `UNBUILT_RULES`. The scheduled run needs the computer to be on; moving it to an always-on machine is a later step.

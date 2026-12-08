@@ -2,7 +2,9 @@
 - Dry run by default: it lists what it would do and makes NO network call. Writing needs apply=True.
 - It writes only to a space on the allow list (rules: confluence_writes.allowed_spaces), never anywhere else.
 - It needs its own write token in CONFLUENCE_WRITE_TOKEN (the read token is never used to write). The token is never printed or logged.
-- A page or attachment that already exists is left alone (no overwrite). A new space is created private.
+- publish(): a page or attachment that already exists is left alone (no overwrite). A new space is created private.
+- refresh(): updates an existing page and its attachments as a NEW VERSION, only for pages whose title is on confluence_writes.refresh_pages.
+  Confluence keeps the earlier versions, so a refresh can always be undone from the page history.
 Input is a bundle made by agent/confluence_pages.py."""
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ class Action:
     kind: str     # space | page | attachment
     target: str
     detail: str = ""
-    status: str = "planned"   # planned | created | exists | failed
+    status: str = "planned"   # planned | created | updated | exists | failed
 
     def line(self) -> str:
         return f"[{self.status}] {self.kind}: {self.target}" + (f" ({self.detail})" if self.detail else "")
@@ -147,6 +149,62 @@ class ConfluenceWriter:
                 b = Action("attachment", name, f"on '{p['title']}'")
                 if self.has_attachment(pid, name):
                     b.status = "exists"
+                else:
+                    self.attach(pid, directory / name)
+                    b.status = "created"
+                out.append(b)
+        return out
+
+
+    # ---------------------------------------------------------------- refresh: update what we manage, nothing else
+    def page_with_version(self, space_key: str, title: str) -> tuple[str, int] | None:
+        r = self._call("get", "/rest/api/content", params={"spaceKey": space_key, "title": title, "type": "page", "limit": 1, "expand": "version"})
+        res = r.json().get("results", [])
+        return (str(res[0]["id"]), int(res[0]["version"]["number"])) if res else None
+
+    def update_page(self, page_id: str, title: str, html: str, current_version: int, message: str) -> None:
+        body = {"id": page_id, "type": "page", "title": title, "version": {"number": current_version + 1, "message": message},
+                "body": {"storage": {"value": html, "representation": "storage"}}}
+        self._call("put", f"/rest/api/content/{page_id}", json=body)
+
+    def attachment_id(self, page_id: str, filename: str) -> str | None:
+        r = self._call("get", f"/rest/api/content/{page_id}/child/attachment", params={"filename": filename})
+        res = r.json().get("results", [])
+        return str(res[0]["id"]) if res else None
+
+    def replace_attachment(self, page_id: str, att_id: str, path: Path) -> None:
+        with open(path, "rb") as f:
+            self._call("post", f"/rest/api/content/{page_id}/child/attachment/{att_id}/data", files={"file": (Path(path).name, f)},
+                       headers={"X-Atlassian-Token": "no-check"})
+
+    def refresh(self, bundle: dict, space_key: str, allowed: list[str], managed: list[str], message: str = "Automatic refresh by the compliance helper") -> list[Action]:
+        """Update the pages of a bundle in place (a new page version each) and replace their attachments (a new attachment version each).
+        A page that does not exist yet is created. Every page title must be on `managed`, so nothing else can be overwritten."""
+        check_allowed(space_key, allowed)
+        titles = [p["title"] for p in bundle.get("pages", [])]
+        not_managed = [t for t in titles if t not in (managed or [])]
+        if not_managed:
+            raise PublishError("Not on confluence_writes.refresh_pages, so it will not be updated: " + ", ".join(not_managed))
+        out: list[Action] = []
+        directory = Path(bundle["_dir"])
+        for p in bundle.get("pages", []):
+            html = (directory / p["file"]).read_text(encoding="utf-8")
+            found = self.page_with_version(space_key, p["title"])
+            a = Action("page", p["title"])
+            if found:
+                pid, ver = found
+                self.update_page(pid, p["title"], html, ver, message)
+                a.status, a.detail = "updated", f"version {ver + 1}"
+            else:
+                pid = self.create_page(space_key, p["title"], html, None)
+                a.status = "created"
+            out.append(a)
+            for name in p.get("attachments", []):
+                b = Action("attachment", name, f"on '{p['title']}'")
+                att = self.attachment_id(pid, name)
+                if att:
+                    self.replace_attachment(pid, att, directory / name)
+                    b.status = "updated"
                 else:
                     self.attach(pid, directory / name)
                     b.status = "created"

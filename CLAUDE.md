@@ -24,7 +24,7 @@ python -m agent.cli heartbeat --team <team> [--apply]                 # alert th
 python -m agent.cli teams-status --team <team>                        # per skill and channel: posted or not, from our own records
 python -m agent.cli teams-test --team <team> [--channel KEY] [--apply]   # a harmless test card per channel
 python -m agent.cli teams-send --team <team> --items FILE [--apply]   # post items from a JSON file through the schedule ladder
-python -m agent.cli confluence-publish --team <team> --bundle DIR [--space KEY] [--create-space] [--apply]   # pages and CSV/Excel attachments to an ALLOWED space; dry run unless --apply
+python -m agent.cli confluence-publish --team <team> --bundle DIR [--space KEY] [--create-space] [--refresh] [--apply]   # pages and CSV/Excel attachments to an ALLOWED space; --refresh updates listed pages as a new version; dry run unless --apply
 python run.py --title "<FRS title>" --team <team>
 ```
 Settings come from environment variables or a local `.env` file (copy `.env.example`; `.env` is git-ignored and read only by `agent/env.py`; a variable set in the shell wins). Variables: `JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN`, `CONFLUENCE_BASE_URL CONFLUENCE_EMAIL CONFLUENCE_API_TOKEN`, `ANTHROPIC_API_KEY`, `RELEASE_NOTIFY_WEBHOOK_URL` (only for `releases --send`), `TEAMS_WEBHOOK_DAILY/WEEKLY/RELEASE/ESCALATION` (one Workflows address per channel; each is a secret), `CONFLUENCE_WRITE_TOKEN` (only for `confluence-publish --apply`), optional `AGENT_MODEL_SMALL/MID/STRONG`.

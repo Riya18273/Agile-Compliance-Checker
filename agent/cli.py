@@ -251,7 +251,9 @@ def run_confluence_publish(a) -> None:
         bundle = confluence_writer.load_bundle(Path(a.bundle))
         acts = confluence_writer.plan(bundle, space, a.create_space)
         confluence_writer.check_allowed(space, allowed)
-        if a.apply:
+        if a.apply and getattr(a, "refresh", False):
+            acts = confluence_writer.ConfluenceWriter.from_env().refresh(bundle, space, allowed, cfg.get("refresh_pages") or [])
+        elif a.apply:
             acts = confluence_writer.ConfluenceWriter.from_env().publish(bundle, space, allowed, cfg.get("parent_page_id") or None, a.create_space)
     except confluence_writer.PublishError as e:
         findings.append(checks.Finding("confluence_publish", "fail", None, str(e), "Fix the setting named in the message and run again"))
@@ -376,6 +378,16 @@ def run_runner(a) -> None:
         except Exception as e:  # noqa: BLE001  one failing job must not stop the others
             failures.append((job, type(e).__name__))
             findings.append(checks.Finding("runner_job", "fail", None, f"{job} failed: {runner.safe_error(e)}", "Run python -m agent.doctor to check access"))
+    snap_lines: list = []
+    over = [i for i in items if i["job"] == "overdue_release"]
+    if "overdue_release" in wanted and "overdue_release" not in [f for f, _ in failures]:
+        snap_lines, snap_ok, snap_problem = runner.refresh_overdue_snapshot(rules, over, a.project, now, a.apply, a.preview, REPORTS / "snapshots" / "overdue")
+        if not snap_ok:
+            failures.append(("overdue_release (download page)", "RefreshError"))
+            findings.append(checks.Finding("snapshot_refresh", "warn", None, snap_problem, "Check CONFLUENCE_WRITE_TOKEN in .env and confluence_writes in the rules"))
+            for i in over:
+                i["download_url"] = ""
+                i["text"] = "The download page could not be refreshed today, so no download link is shown."
     for problem in ctx.problems:     # a part of a message could not be read: say so, never stay silent
         failures.append(("weekly_summary (" + problem.split(":")[0] + ")", "ReadError"))
         findings.append(checks.Finding("runner_part", "warn", None, problem, "Run python -m agent.doctor to check Confluence access"))
@@ -407,6 +419,7 @@ def run_runner(a) -> None:
         heartbeat.record(hb, today, [j for j in wanted if j not in runner.NOT_BUILT], [j for j, _ in failures])
         heartbeat.save(hb)
         lines.append("Run recorded for the heartbeat check.")
+    lines += snap_lines
     if unbuilt:
         lines.append("Not built yet, skipped: " + ", ".join(unbuilt))
     if not posts and not failures:
@@ -474,6 +487,7 @@ def main() -> None:
     cp.add_argument("--bundle", required=True, help="folder made by agent/confluence_pages.py")
     cp.add_argument("--space", help="space key; default confluence_writes.space")
     cp.add_argument("--create-space", action="store_true", help="create the space first, as a private space")
+    cp.add_argument("--refresh", action="store_true", help="update pages and attachments that already exist (only titles on confluence_writes.refresh_pages)")
     cp.add_argument("--apply", action="store_true", help="really write (default: dry run)")
     ts = sub.add_parser("teams-send", help="post due messages to the Teams channels (dry run unless --apply)")
     ts.add_argument("--team", required=True)

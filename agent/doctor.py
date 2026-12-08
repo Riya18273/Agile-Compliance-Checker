@@ -143,6 +143,9 @@ def main() -> None:
         results.append(("WARN", f"{n} is set in this PowerShell window with a different value than .env: the window's value wins. Run: Remove-Item Env:{n}"))
     for n in env.duplicates():
         results.append(("WARN", f"{n} is defined on more than one line of .env: only the last line is used"))
+    dl = ((rules.get("schedule") or {}).get("jobs", {}).get("overdue_release") or {}).get("download") or {}
+    if dl.get("refresh") and not os.environ.get("CONFLUENCE_WRITE_TOKEN"):
+        results.append(("WARN", "CONFLUENCE_WRITE_TOKEN is not set: the Overdue releases page cannot be refreshed, so its card will show no download link"))
     for n in env.malformed_urls():
         results.append(("FAIL", f"{n} does not look like https://host/path: check for a missing slash, a typo or stray spaces"))
     for n in env.placeholders():
