@@ -143,6 +143,8 @@ def main() -> None:
         results.append(("WARN", f"{n} is set in this PowerShell window with a different value than .env: the window's value wins. Run: Remove-Item Env:{n}"))
     for n in env.duplicates():
         results.append(("WARN", f"{n} is defined on more than one line of .env: only the last line is used"))
+    for n in env.malformed_urls():
+        results.append(("FAIL", f"{n} does not look like https://host/path: check for a missing slash, a typo or stray spaces"))
     for n in env.placeholders():
         results.append(("FAIL", f"{n} still has the example value from .env.example: put your real value in .env"))
     results += check_env()

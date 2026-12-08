@@ -99,3 +99,10 @@ def placeholders(template: Path | None = None, environ=None) -> list[str]:
     def same(a: str, b: str) -> bool:
         return a.strip().rstrip("/") == b.strip().rstrip("/") or "your-site" in a
     return [n for n, v in example.items() if environ.get(n) and same(environ[n], v)]
+
+
+def malformed_urls(environ=None) -> list[str]:
+    """Names of address settings (*_URL) that do not look like https://host[/path]: a missing slash, a space, a stray quote. Names only."""
+    environ = os.environ if environ is None else environ
+    ok = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/[^\s\"']*)?$")
+    return [n for n, v in environ.items() if n.endswith("_URL") and v and n.startswith(("JIRA", "CONFLUENCE", "TEAMS", "RELEASE")) and not ok.match(v.strip())]

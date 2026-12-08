@@ -82,6 +82,17 @@ class PlaceholderTest(unittest.TestCase):
         self.assertEqual(env.placeholders(Path("missing.example"), {}), [])
 
 
+class MalformedUrlTest(unittest.TestCase):
+    def test_bad_addresses_are_named_good_ones_are_not(self):
+        env_ = {"CONFLUENCE_BASE_URL": "https:/x.atlassian.net/wiki", "JIRA_BASE_URL": "https://x.atlassian.net", "TEAMS_WEBHOOK_URL": "http://x.example.test",
+                "CONFLUENCE_EMAIL": "not a url", "OTHER_URL": "nonsense", "RELEASE_NOTIFY_WEBHOOK_URL": "https://hook.example.test:443/a?b=1"}
+        self.assertEqual(sorted(env.malformed_urls(env_)), ["CONFLUENCE_BASE_URL", "TEAMS_WEBHOOK_URL"])
+
+    def test_a_space_or_quote_is_flagged(self):
+        self.assertEqual(env.malformed_urls({"JIRA_BASE_URL": '"https://x.atlassian.net"'}), ["JIRA_BASE_URL"])
+        self.assertEqual(env.malformed_urls({"JIRA_BASE_URL": "https://x.atlassian.net/ wiki"}), ["JIRA_BASE_URL"])
+
+
 class GitTest(unittest.TestCase):
     def test_gitignore_lists_env(self):
         self.assertTrue(env.gitignore_covers_env(ROOT))
