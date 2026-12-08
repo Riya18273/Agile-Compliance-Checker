@@ -131,11 +131,14 @@ class PageAndNoticeTest(unittest.TestCase):
         with mock.patch.dict("os.environ", {"JIRA_BASE_URL": "https://j.example.test"}, clear=True):
             item = plan_job.notice_item(self.info())
         self.assertEqual((item["job"], item["key"]), ("release_plan", "R2027-Q1"))
-        self.assertEqual(item["columns"], ["Sprint", "From", "To", "Points"])
+        self.assertEqual(item["columns"], ["Sprint", "From", "To", "Planned", "Capacity"])
         self.assertEqual(len(item["rows_table"]), 6)
+        self.assertEqual(item["rows_table"][0][3:], [item["rows_table"][0][3], 9])          # planned points, then the capacity per sprint
+        self.assertEqual(item["title"], "Release plan R2027-Q1, proposal")
         self.assertIn("4 stories", item["text"])
-        self.assertTrue(item["actions"][0]["title"].startswith("Open the "))
-        self.assertTrue(item["actions"][0]["title"].endswith("stories in the plan in Jira"))
+        titles = [a["title"] for a in item["actions"]]
+        self.assertEqual(titles[0], "Open the 4 stories in the plan in Jira")
+        self.assertTrue(titles[1].startswith("Open the ") and titles[1].endswith("stories that would fit once ready in Jira"))
 
     def test_the_notice_goes_to_release_once_per_plan(self):
         item = plan_job.notice_item(self.info())
@@ -294,7 +297,7 @@ class CliTest(unittest.TestCase):
         out, code = self.run_cmd()
         self.assertEqual(code, 0)
         self.assertIn("release channel", out)
-        self.assertIn("Release plan R2027-Q1 (proposal)", out)
+        self.assertIn("Release plan R2027-Q1, proposal", out)
         self.assertIn("[planned] page: Release plan R2027-Q1", out)
         self.assertIn("This plan is a proposal: the team decides.", out)
 

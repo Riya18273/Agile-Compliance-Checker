@@ -78,7 +78,8 @@ def candidate_rows(info: dict) -> list[list]:
 
 
 def sprint_rows(info: dict) -> list[list]:
-    return [[p["sprint"], p["start"].isoformat(), p["end"].isoformat(), p["points"]] for p in info["plan"]["sprints"]]
+    cap = info["plan"]["capacity"]["per_sprint_product"]
+    return [[p["sprint"], p["start"].isoformat(), p["end"].isoformat(), p["points"], cap] for p in info["plan"]["sprints"]]
 
 
 def summary(info: dict) -> str:
@@ -96,11 +97,10 @@ def summary(info: dict) -> str:
 
 
 def notice_item(info: dict) -> dict:
-    keys = [s.id for s in info["plan"]["selected"]] + [s.id for s in info["candidates"]]
     from .runner import jira_action
-    return {"job": "release_plan", "key": info["plan"]["name"], "title": f"Release plan {info['plan']['name']} (proposal)", "columns": ["Sprint", "From", "To", "Points"],
-            "row": None, "rows_table": sprint_rows(info), "widths": [1, 2, 2, 1], "text": summary(info),
-            "actions": jira_action(keys, "stories in the plan")}
+    return {"job": "release_plan", "key": info["plan"]["name"], "title": f"Release plan {info['plan']['name']}, proposal",
+            "columns": ["Sprint", "From", "To", "Planned", "Capacity"], "row": None, "rows_table": sprint_rows(info), "widths": [1, 2, 2, 1, 1], "text": summary(info),
+            "actions": jira_action([s.id for s in info["plan"]["selected"]], "stories in the plan") + jira_action([s.id for s in info["candidates"]], "stories that would fit once ready")}
 
 
 def page_title(info: dict) -> str:
@@ -120,7 +120,7 @@ def page_html(info: dict, now: datetime) -> str:
              "earlier versions stay in the page history.</p>")
     html += "<h2>Capacity</h2>" + cp.table_html(["Velocity", "Sprints", "Product points per sprint", "Product points for the release", "Buffer", "Enablers"],
                                                  [[f"{cap['velocity']:.0f}", cap["sprints"], cap["per_sprint_product"], cap["release_product"], f"{cap['buffer_pct']}%", f"{cap['enabler_pct'] or 0}%"]])
-    html += "<h2>Sprints</h2>" + cp.table_html(["Sprint", "From", "To", "Points"], sprint_rows(info))
+    html += "<h2>Sprints</h2>" + cp.table_html(["Sprint", "From", "To", "Planned points", "Capacity"], sprint_rows(info))
     if plan["hardening"]:
         h = plan["hardening"]
         html += f"<p>Hardening window: {h['start'].isoformat()} to {h['end'].isoformat()}.</p>"

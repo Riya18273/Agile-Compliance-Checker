@@ -66,7 +66,7 @@ def jira_action(keys: list[str], what: str = "items") -> list[dict]:
     """A button that opens one Jira search with exactly these issues. Nothing when no Jira address is set."""
     keys = list(dict.fromkeys(keys))
     url = jira_search_url(jira_base(), keys)
-    noun = what.replace("items", "item", 1) if len(keys) == 1 else what
+    noun = what.replace("items", "item", 1).replace("stories", "story", 1) if len(keys) == 1 else what
     return [{"title": f"Open the {len(keys)} {noun} in Jira", "url": url}] if url else []
 
 
