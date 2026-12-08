@@ -86,3 +86,16 @@ def duplicates(path: Path | None = None) -> list[str]:
         if _NAME.match(name):
             seen[name] = seen.get(name, 0) + 1
     return [n for n, c in seen.items() if c > 1]
+
+
+def placeholders(template: Path | None = None, environ=None) -> list[str]:
+    """Names whose value is still the example value from .env.example (for instance https://your-site.atlassian.net), so the real value was never filled in.
+    Names only, never values."""
+    environ = os.environ if environ is None else environ
+    template = Path(template) if template else ENV_FILE.parent / ".env.example"
+    if not template.exists():
+        return []
+    example = {n: v for n, v in parse_env(template.read_text(encoding="utf-8-sig")).items() if v}
+    def same(a: str, b: str) -> bool:
+        return a.strip().rstrip("/") == b.strip().rstrip("/") or "your-site" in a
+    return [n for n, v in example.items() if environ.get(n) and same(environ[n], v)]

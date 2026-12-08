@@ -66,6 +66,22 @@ class DuplicateTest(unittest.TestCase):
             self.assertEqual(env.duplicates(Path("missing.env")), [])
 
 
+class PlaceholderTest(unittest.TestCase):
+    def test_a_value_left_as_the_example_is_named_without_showing_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            ex = Path(t) / ".env.example"
+            ex.write_text(chr(10).join(["URL=https://your-site.atlassian.net/wiki", "EMAIL=", "TOKEN="]), encoding="utf-8")
+            names = env.placeholders(ex, {"URL": "https://your-site.atlassian.net/wiki", "EMAIL": "me@example.test"})
+        self.assertEqual(names, ["URL"])
+
+    def test_a_real_value_or_a_missing_template_is_fine(self):
+        with tempfile.TemporaryDirectory() as t:
+            ex = Path(t) / ".env.example"
+            ex.write_text("URL=https://your-site.atlassian.net/wiki", encoding="utf-8")
+            self.assertEqual(env.placeholders(ex, {"URL": "https://real.atlassian.net/wiki"}), [])
+        self.assertEqual(env.placeholders(Path("missing.example"), {}), [])
+
+
 class GitTest(unittest.TestCase):
     def test_gitignore_lists_env(self):
         self.assertTrue(env.gitignore_covers_env(ROOT))

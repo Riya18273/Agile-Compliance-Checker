@@ -143,6 +143,8 @@ def main() -> None:
         results.append(("WARN", f"{n} is set in this PowerShell window with a different value than .env: the window's value wins. Run: Remove-Item Env:{n}"))
     for n in env.duplicates():
         results.append(("WARN", f"{n} is defined on more than one line of .env: only the last line is used"))
+    for n in env.placeholders():
+        results.append(("FAIL", f"{n} still has the example value from .env.example: put your real value in .env"))
     results += check_env()
     if not all(os.environ.get(n) for n in REQUIRED_JIRA):
         results.append(("FAIL", "Skipping Jira checks: env vars missing"))
