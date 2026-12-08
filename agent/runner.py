@@ -11,7 +11,7 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -25,7 +25,9 @@ LABELS = {
     "story_too_large": "Story too large: split it", "dependency_outside_sprint": "A blocker is outside the sprint",
     "unassigned_started": "Started without an assignee", "in_progress_unassigned": "In progress without an assignee",
     "sprint_overdue": "Sprint still active after its end date", "sprint_length": "Sprint length", "sprint_closed_late": "Sprint completed late",
-    "sprint_closed_early": "Sprint completed early",
+    "sprint_closed_early": "Sprint completed early", "duplicate_title": "Duplicate title", "patch_before_base": "Patch dated before its base release",
+    "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
+    "open_defect_at_sprint_end": "Open defect at sprint end",
 }
 
 
@@ -154,7 +156,30 @@ class Context:
         return checks.check_sprints(self.sprint, closed, self.rules, self.today)
 
     def daily_findings(self):
-        return checks.check_daily(self.sprint, self.issues, self.rules, self.now) if self.sprint else []
+        if not self.sprint:
+            return []
+        return (checks.check_daily(self.sprint, self.issues, self.rules, self.now) + checks.check_subtasks(self.issues, self.rules, self.today)
+                + checks.check_open_defects(self.sprint, self.issues, self.rules, self.today))
+
+    def versions(self):
+        if getattr(self, "_versions", None) is None:
+            self._versions = self.jira.versions(self.project)
+        return self._versions
+
+    def hygiene_findings(self):
+        """Duplicate titles across the sprint and the open backlog, and patch versions dated before their base release."""
+        out = []
+        if (self.rules.get("sprint") or {}).get("duplicate_titles"):
+            limit = (self.rules["sprint"]).get("duplicate_titles_limit", 200)
+            jql = "statusCategory != Done AND issuetype in (Story, Task)"
+            seen, issues = set(), []
+            for i in list(self.issues if self.sprint else []) + list(self.jira.backlog_issues(self.board, self.rules["jira"], jql, limit)):
+                if i.key not in seen:
+                    seen.add(i.key)
+                    issues.append(i)
+            out += checks.check_duplicate_titles(issues, self.rules, self.today)
+        out += checks.check_version_dates(self.versions(), self.rules, self.today)
+        return [f for f in out if not f.waived]
 
     def overdue(self):
         versions = self.jira.versions(self.project)
@@ -230,7 +255,10 @@ def build_items(job: str, ctx: Context) -> list[dict]:
             return []
         s = ctx.sprint
         rows = []
-        for _, name, cat in GROUPS:
+        include = (ctx.rules.get("daily", {}).get("summary") or {}).get("include")
+        for gid, name, cat in GROUPS:
+            if include and gid not in include:
+                continue
             grp = [i for i in ctx.issues if i.status_category == cat]
             rows.append([name, len(grp), keys_cell([i.key for i in grp], 8)])
         found = ctx.daily_findings()
@@ -280,10 +308,36 @@ def build_items(job: str, ctx: Context) -> list[dict]:
             started = f"release_documents:{d.version}" in ctx.state
             if not (ctx.preview or started or done):      # a ladder starts when a sprint completes, and then runs on its own
                 continue
-            items.append({"job": job, "key": d.version, "title": "Release documents", "columns": ["Release", "Released", "Missing", "Which documents"],
-                          "widths": [2, 2, 1, 6], "row": [d.version, d.release_date.isoformat(), f"{len(d.missing)} of {len(d.results)}", _names(d.missing, 4)],
+            watch = set(ctx.rules["release_documents"].get("warn_if_missing") or [])
+            on_watch = [r.name for r in d.missing if r.name in watch]
+            items.append({"job": job, "key": d.version, "title": "Release documents", "columns": ["Release", "Released", "Missing", "Which documents", "On the watch list"],
+                          "widths": [2, 2, 1, 5, 3], "row": [d.version, d.release_date.isoformat(), f"{len(d.missing)} of {len(d.results)}", _names(d.missing, 4), ", ".join(on_watch) or "none"],
                           "text": why, "actions": button})
         return items
+    if job == "hygiene_watch":
+        found = ctx.hygiene_findings()
+        by_name = {v.name: v for v in ctx.versions()}
+        items = []
+        for f in found:
+            if f.rule == "patch_before_base":
+                name = (f.issue_key or "").split(":", 1)[-1]
+                cell = version_link(ctx.project, by_name[name]) if name in by_name else name
+            else:
+                cell = keys_cell(re.findall(r"[A-Z][A-Z0-9]+-[0-9]+", f.evidence.split(" share the title")[0]), 6)
+            items.append({"job": job, "key": f"{f.issue_key}:{f.rule}", "title": "Hygiene watch", "columns": ["Check", "Items", "What we found"], "widths": [3, 4, 7],
+                          "row": [label(f.rule), cell, f.evidence[:200]],
+                          "text": "Things to tidy up in the backlog and the release list. Each row repeats weekly until it is fixed."})
+        dup_keys = [k for f in found if f.rule == "duplicate_title" for k in re.findall(r"[A-Z][A-Z0-9]+-[0-9]+", f.evidence.split(" share the title")[0])]
+        buttons = jira_action(dup_keys, "items with duplicate titles") + (releases_action(ctx.project) if any(f.rule == "patch_before_base" for f in found) else [])
+        items.sort(key=lambda it: 0 if it["row"][0] == label("patch_before_base") else 1)        # the few release findings first
+        cap = jobs[job].get("max_rows") or 10
+        shown = items[:cap]
+        note = (f"{len(items)} things to tidy up" + (f"; the first {cap} are listed and the button opens all the duplicates in Jira" if len(items) > cap else "")
+                + ". Each row repeats weekly until it is fixed.")
+        for it in shown:
+            it["actions"] = buttons
+            it["text"] = note
+        return shown
     if job == "release_plan":
         from . import plan_job
         ctx.plan_info = plan_job.build_plan(ctx)

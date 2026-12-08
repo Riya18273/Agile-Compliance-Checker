@@ -78,8 +78,8 @@ class TriggerTest(unittest.TestCase):
         items = build()
         self.assertEqual(sorted(i["key"] for i in items), ["1.1.0", "1.2.0"])        # the latest three base versions: 1.0.0 is complete, 0.9.0 is too old
         row = next(i for i in items if i["key"] == "1.1.0")
-        self.assertEqual(row["columns"], ["Release", "Released", "Missing", "Which documents"])
-        self.assertEqual(row["row"], ["1.1.0", "2026-08-01", "2 of 10", "Epic List, User Story List"])
+        self.assertEqual(row["columns"], ["Release", "Released", "Missing", "Which documents", "On the watch list"])
+        self.assertEqual(row["row"], ["1.1.0", "2026-08-01", "2 of 10", "Epic List, User Story List", "none"])
         self.assertIn("Sprint 'Sprint 9' was completed on 2026-12-05", row["text"])
         self.assertEqual(row["job"], "release_documents")
 

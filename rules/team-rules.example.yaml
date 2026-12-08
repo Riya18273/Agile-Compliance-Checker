@@ -31,13 +31,14 @@ planning:                    # extra sprint-planning and sprint-end rules (from 
     enabled: true
     only_failures: true
     channel: teams
-  subtask:
+  subtask:                   # built 8 Dec: checked with the daily message
     require_assignee: true   # every sub-task has an assignee
     warn_done_without_worklog: true   # a sub-task completed with no time logged is a warning
   scope_added_after_start:   # an item added after the sprint started
     severity: warn
     except_issue_types: [Defect]   # defects are sub-tasks of a story
-  open_defects_at_sprint_end:
+  open_defects_at_sprint_end:   # built 8 Dec: checked with the daily message in the last days of a sprint, and after it
+    days_before_end: 2          # how many days before the sprint ends it starts to warn
     severity: warn
     issue_types: [Defect]
   worklog_vs_capacity:       # checked once, when the sprint is completed
@@ -53,7 +54,7 @@ daily:
   blocked_escalation_days: 2
   wip_limit_per_person: 2
   max_items_reported: 10
-  summary:                   # NOT YET CHECKED BY CODE: the daily report lists these groups (Daily Sprint Health)
+  summary:                   # built 8 Dec: the daily message lists these groups
     include: [open, in_progress, done]
 retro:                       # Rulebook sheet 9. NOT YET CHECKED BY CODE
   evidence_required: true    # a retro page or notes exist for each closed sprint
@@ -119,8 +120,9 @@ sprint:                      # Rulebook sheet 12. NOT YET CHECKED BY CODE
   max_close_lag_days: 1      # warn when a sprint is closed more than this many days after its end date
   closed_sprints_checked: 2  # how many of the latest closed sprints the closure watch looks at
   max_carry_count:           # TODO: how many sprints in a row an item may stay before it is flagged
-  patch_before_base: true    # warn when a patch version is dated before its base release
-  duplicate_titles: true     # warn when two stories share a title
+  patch_before_base: true    # built 8 Dec: warn when a patch version is dated before its base release
+  duplicate_titles: true     # built 8 Dec: warn when two stories share a title (sprint items and the open backlog)
+  duplicate_titles_limit: 200   # how many open backlog items are compared
 metrics:                     # Rulebook sheet 8. NOT YET CHECKED BY CODE
   lead_and_cycle_time: true
   scope_change: true
@@ -159,6 +161,10 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    hygiene_watch:           # built 8 Dec: duplicate titles and patch versions dated before their base release, once a week
+      channel: weekly
+      every_days: 7
+      max_rows: 10           # rows listed in the card; the button opens everything in Jira
     weekly_summary:          # added 8 Dec as a default (not decided by the team): one summary a week to the Weekly channel
       channel: weekly
       every_days: 7

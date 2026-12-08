@@ -130,11 +130,10 @@ def validate_rules(rules: dict, source: str = "") -> None:
 
 
 UNBUILT_RULES = [  # rule blocks that can be written in a team file but that no check reads yet
-    "planning.summary_on_start", "planning.subtask", "planning.scope_added_after_start",
-    "planning.open_defects_at_sprint_end", "planning.worklog_vs_capacity",
-    "daily.summary", "release_documents.scope_in_version_description", "release_documents.completion_summary",
-    "release_documents.warn_if_missing", "frs.template_applies_to", "refinement",
-    "sprint.max_carry_count", "sprint.patch_before_base", "sprint.duplicate_titles", "metrics", "time", "retro", "review",
+    "planning.summary_on_start", "planning.scope_added_after_start", "planning.worklog_vs_capacity",
+    "release_documents.scope_in_version_description", "release_documents.completion_summary",
+    "frs.template_applies_to", "refinement",
+    "sprint.max_carry_count", "metrics", "time", "retro", "review",
 ]
 
 

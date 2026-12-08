@@ -358,3 +358,86 @@ def velocity_history(per_sprint_issues: list[list[Issue]]) -> list[float]:
         out.append(sum(i.points or 0 for i in done))
         seen.update(i.key for i in issues if i.status_category == "done")
     return list(reversed(out))
+
+
+# ------------------------------------------------------------------ sub-tasks, defects, duplicate titles, patch dates
+def _subtask_names(rules: dict) -> set[str]:
+    names = {"sub-task", "subtask"}
+    _on, cfg = dor_item(rules["story"].get("definition_of_ready", []) or [], "required_subtasks")
+    names |= {t.lower() for t in cfg.get("types", ["SDT", "TCC", "TCE"])}
+    names |= {t.lower() for t in rules["jira"].get("defect_issue_types", [])}
+    return names
+
+
+def check_subtasks(issues: list[Issue], rules: dict, today: date) -> list[Finding]:
+    """Sub-tasks (including SDT, TCC, TCE and defects): each has an assignee, and a finished one has time logged. Rules: planning.subtask."""
+    cfg = (rules.get("planning") or {}).get("subtask")
+    if not cfg:
+        return []
+    names = _subtask_names(rules)
+    subs = [i for i in issues if i.type.lower() in names]
+    out: list[Finding] = []
+    if cfg.get("require_assignee"):
+        out += [Finding("subtask_unassigned", "warn", i.key, f"Sub-task {i.key} has no assignee", "Assign the sub-task") for i in subs if not i.assignee]
+    if cfg.get("warn_done_without_worklog"):
+        out += [Finding("subtask_done_without_time", "warn", i.key, f"Sub-task {i.key} is done with no time logged", "Log the time that was spent")
+                for i in subs if i.status_category == "done" and not i.time_spent_seconds]
+    return [_waive(f, rules, today) for f in out]
+
+
+def check_open_defects(sprint: Sprint | None, issues: list[Issue], rules: dict, today: date) -> list[Finding]:
+    """Defects still open when the sprint is about to end or has ended. Rules: planning.open_defects_at_sprint_end (issue_types, severity, days_before_end)."""
+    cfg = (rules.get("planning") or {}).get("open_defects_at_sprint_end")
+    if not cfg or not sprint or not sprint.end:
+        return []
+    left = (sprint.end.date() - today).days
+    if left > cfg.get("days_before_end", 2):
+        return []
+    types = {t.lower() for t in cfg.get("issue_types", ["Defect"])}
+    when = ("ends on " if left >= 0 else "ended on ") + sprint.end.date().isoformat()
+    out = [Finding("open_defect_at_sprint_end", cfg.get("severity", "warn"), i.key, f"Defect {i.key} is still open and the sprint {when}",
+                   "Fix it, or move it out of the sprint and say why") for i in issues if i.type.lower() in types and i.status_category != "done"]
+    return [_waive(f, rules, today) for f in out]
+
+
+def _title_key(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def check_duplicate_titles(issues: list[Issue], rules: dict, today: date) -> list[Finding]:
+    """Two or more stories or tasks with the same title (case, spacing and punctuation ignored). Rule: sprint.duplicate_titles.
+    Epics and sub-tasks are not compared. One finding per group, keyed on the first issue."""
+    if not (rules.get("sprint") or {}).get("duplicate_titles"):
+        return []
+    groups: dict[str, list[Issue]] = {}
+    for i in work_items(issues, rules):
+        k = _title_key(i.summary)
+        if len(k) >= 8:                      # a very short title such as "TBD" is not a duplicate
+            groups.setdefault(k, []).append(i)
+    out = []
+    for items in groups.values():
+        keys = sorted(dict.fromkeys(i.key for i in items))
+        if len(keys) > 1:
+            out.append(Finding("duplicate_title", "warn", keys[0], f"{', '.join(keys)} share the title '{items[0].summary[:80]}'", "Merge, close or rename the duplicates"))
+    return [_waive(f, rules, today) for f in sorted(out, key=lambda f: f.issue_key or "")]
+
+
+_PATCH = re.compile(r"^(?P<base>\d+(?:\.\d+)+)\s*[-_ ]*patch", re.I)
+
+
+def check_version_dates(versions: list[Version], rules: dict, today: date) -> list[Finding]:
+    """A patch version dated before the release it patches, for example '5.1.11-Patch1' before '5.1.11'. Rule: sprint.patch_before_base."""
+    if not (rules.get("sprint") or {}).get("patch_before_base"):
+        return []
+    live = [v for v in versions if not v.archived]
+    by = {v.name.strip(): v for v in live}
+    out = []
+    for v in live:
+        m = _PATCH.match(v.name.strip())
+        base = by.get(m.group("base")) if m else None
+        if v.release_date and base and base.release_date and v.release_date < base.release_date:
+            n = (base.release_date - v.release_date).days
+            out.append(Finding("patch_before_base", "warn", f"{v.project}:{v.name}",
+                               f"Patch '{v.name}' is dated {v.release_date.isoformat()}, {n} days before its base release {base.name} ({base.release_date.isoformat()})",
+                               "Check the patch's date: it cannot ship before the release it patches"))
+    return [_waive(f, rules, today) for f in out]
