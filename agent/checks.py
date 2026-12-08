@@ -119,16 +119,22 @@ def velocity_average(points_per_sprint: list[float], window: int) -> float | Non
     return sum(recent) / len(recent) if recent else None
 
 
+def work_items(issues: list[Issue], rules: dict) -> list[Issue]:
+    """The items the Definition of Ready applies to: not epics and not sub-tasks (including SDT, TCC, TCE and defects)."""
+    names = {"epic", "sub-task", "subtask"}
+    _on, cfg = dor_item(rules["story"].get("definition_of_ready", []) or [], "required_subtasks")
+    names |= {t.lower() for t in cfg.get("types", ["SDT", "TCC", "TCE"])}
+    names |= {t.lower() for t in rules["jira"].get("defect_issue_types", [])}
+    return [i for i in issues if i.type.lower() not in names]
+
+
 def check_planning(sprint: Sprint, issues: list[Issue], velocity_avg: float | None, rules: dict,
                    today: date) -> list[Finding]:
     out: list[Finding] = []
     story = rules["story"]
     jira_cfg = rules["jira"]
     keys = {i.key for i in issues}
-    sub_names = {"epic", "sub-task", "subtask"}
-    _on, _cfg = dor_item(story.get("definition_of_ready", []) or [], "required_subtasks")
-    sub_names |= {t.lower() for t in _cfg.get("types", ["SDT", "TCC", "TCE"])}  # these are sub-tasks, not stories
-    work = [i for i in issues if i.type.lower() not in sub_names]
+    work = work_items(issues, rules)
 
     if not sprint.goal.strip():
         out.append(Finding("sprint_goal", "fail", None, f"Sprint '{sprint.name}' has no goal",
@@ -263,3 +269,75 @@ def check_daily(sprint: Sprint, issues: list[Issue], rules: dict, now: datetime)
     order = {"fail": 0, "warn": 1, "info": 2}
     out.sort(key=lambda f: (order[f.severity], f.issue_key or ""))
     return [_waive(f, rules, now.date()) for f in out]
+
+
+# ------------------------------------------------------------------ sprint closure
+def check_sprints(active: Sprint | None, closed: list[Sprint], rules: dict, today: date) -> list[Finding]:
+    """Sprint timing: an active sprint past its end date, a sprint that is not the agreed length, a sprint completed early or late.
+    `closed` is the few most recent closed sprints. Limits come from rules: sprint.max_days_after_end, sprint.length_tolerance_days,
+    planning.sprint_timing.tolerance_days, and sprint_length_days."""
+    cfg = rules.get("sprint") or {}
+    timing = (rules.get("planning") or {}).get("sprint_timing") or {}
+    agreed = rules["sprint_length_days"]
+    len_tol = cfg.get("length_tolerance_days", 2)
+    max_after = cfg.get("max_days_after_end", 1)
+    tol = timing.get("tolerance_days", 1)
+    out: list[Finding] = []
+    if active and active.end:
+        late = (today - active.end.date()).days
+        if late > max_after:
+            out.append(Finding("sprint_overdue", "fail", f"sprint:{active.id}",
+                               f"Sprint '{active.name}' ended {active.end.date().isoformat()} and is still active {late} days later (limit {max_after})",
+                               "Complete the sprint in Jira, or move its end date and tell the team why"))
+    for s in ([active] if active else []) + list(closed):
+        if s.start and s.end:
+            n = (s.end.date() - s.start.date()).days
+            if abs(n - agreed) > len_tol:
+                out.append(Finding("sprint_length", "warn", f"sprint:{s.id}",
+                                   f"Sprint '{s.name}' ran {n} days against the agreed {agreed} (tolerance {len_tol})",
+                                   "Plan sprints to the agreed length"))
+    for s in closed:
+        if s.complete and s.end:
+            lag = (s.complete.date() - s.end.date()).days
+            if timing.get("warn_late_completion", True) and lag > tol:
+                out.append(Finding("sprint_closed_late", "warn", f"sprint:{s.id}",
+                                   f"Sprint '{s.name}' was completed {lag} days after its end date (limit {tol})", "Complete the sprint on the day it ends"))
+            if timing.get("warn_early_completion", True) and -lag > tol:
+                out.append(Finding("sprint_closed_early", "warn", f"sprint:{s.id}",
+                                   f"Sprint '{s.name}' was completed {-lag} days before its end date (limit {tol})", "Complete the sprint on its end date"))
+    return [_waive(f, rules, today) for f in out]
+
+
+# ------------------------------------------------------------------ data quality
+def data_quality(issues: list[Issue], rules: dict) -> list[tuple[str, int, int]]:
+    """How complete the items are, for each field the Definition of Ready asks for: [(field, items that have it, items checked)].
+    Only fields the team's rules switch on are listed. Pure counts: no judgement."""
+    dor = rules["story"].get("definition_of_ready", []) or []
+    work = work_items(issues, rules)
+    stories = [i for i in work if i.type.lower() == "story"]
+    rows: list[tuple[str, int, int]] = []
+
+    def add(name, items, ok):
+        rows.append((name, sum(1 for i in items if ok(i)), len(items)))
+
+    if dor_item(dor, "persona_or_description")[0]:
+        add("Description", work, lambda i: len((i.description or "").strip()) >= 20)
+    on, cfg = dor_item(dor, "acceptance_criteria_min")
+    if on:
+        need = cfg.get("value", 1)
+        add(f"Acceptance criteria (at least {need})", work, lambda i: count_criteria(i) >= need)
+    if dor_item(dor, "estimate_present")[0]:
+        add("Story points", work, lambda i: i.points is not None)
+    if dor_item(dor, "assignee_present")[0]:
+        add("Assignee", work, lambda i: bool(i.assignee))
+    if dor_item(dor, "fix_version_present")[0]:
+        add("Fix version", work, lambda i: bool(i.fix_versions))
+    if dor_item(dor, "component_present")[0]:
+        add("Component", work, lambda i: bool(i.components))
+    if dor_item(dor, "epic_or_frs_link")[0]:
+        add("Epic or parent", work, lambda i: bool(i.epic))
+    on, cfg = dor_item(dor, "required_subtasks")
+    if on:
+        types = [t.lower() for t in cfg.get("types", ["SDT", "TCC", "TCE"])]
+        add("Sub-tasks (" + ", ".join(cfg.get("types", ["SDT", "TCC", "TCE"])) + ")", stories, lambda i: all(t in [x.lower() for x in i.subtask_types] for t in types))
+    return rows

@@ -25,21 +25,53 @@ story:
         exempt_markers: [no-qa]        # title marker such as [NO-QA]: reported as waived, not as a failure
         exempt_labels: [no-qa]         # or a Jira label
     
+planning:                    # extra sprint-planning and sprint-end rules (from the Rulebook workbook, sheet 1)
+  # NOT YET CHECKED BY CODE: each block below is recorded and python -m agent.doctor warns until its check is built
+  summary_on_start:          # when a sprint starts, post a summary of every failed check to the team channel
+    enabled: true
+    only_failures: true
+    channel: teams
+  subtask:
+    require_assignee: true   # every sub-task has an assignee
+    warn_done_without_worklog: true   # a sub-task completed with no time logged is a warning
+  scope_added_after_start:   # an item added after the sprint started
+    severity: warn
+    except_issue_types: [Defect]   # defects are sub-tasks of a story
+  open_defects_at_sprint_end:
+    severity: warn
+    issue_types: [Defect]
+  worklog_vs_capacity:       # checked once, when the sprint is completed
+    capacity_hours:          # TODO: team capacity in hours for the sprint (how it is counted is still to be agreed)
+    below_capacity: critical # total time logged under capacity
+    over_capacity_warn_pct: 25   # read as: logged time exceeds capacity by more than 25%
+  sprint_timing:             # warn when a sprint is completed early or late
+    warn_early_completion: true
+    warn_late_completion: true
+    tolerance_days: 1
 daily:
   stale_days: 3              # working days without update
   blocked_escalation_days: 2
   wip_limit_per_person: 2
   max_items_reported: 10
-retro:
+  summary:                   # NOT YET CHECKED BY CODE: the daily report lists these groups (Daily Sprint Health)
+    include: [open, in_progress, done]
+retro:                       # Rulebook sheet 9. NOT YET CHECKED BY CODE
+  evidence_required: true    # a retro page or notes exist for each closed sprint
   max_actions: 3
   actions_need_owner_and_due_date: true
+  close_the_loop: true       # earlier actions are tracked by Jira key
+  transcripts_allowed: false # privacy gate: stays off until the team agrees to transcript analysis
+  timebox_minutes:           # TODO
+  overdue_days_after_sprint_end:   # TODO: how long after a sprint a missing retro becomes a finding
 review:
   demo_each_done_story: true
+  feedback_captured: true
 release:
   grace_days: 0              # days after the release date before a release counts as overdue
   fail_after_days: 3         # warn until then, fail from then on
   remind_every_days: 1       # do not notify the same release more often than this
   scrum_master: ""           # name used in the reminder message (the webhook decides who gets it)
+  notify_channel: teams      # where the reminder is meant to appear; the webhook URL decides the real destination
 release_planning:            # designed, not built yet: .claude/skills/quarterly-release-planner
   cadence: quarterly         # one release per calendar quarter
   buffer_pct: 15             # share of velocity held back as buffer
@@ -64,4 +96,112 @@ release_documents:          # python -m agent.cli docs; the 10 required document
   doc_title_prefix: "{version} - "   # per-release child pages start with this
   release_name_pattern: ""   # regex on Jira version names that need documents; empty = all
   recipients: {scrum_master: "", compliance_officer: "", development_lead: ""}
+  # NOT YET CHECKED BY CODE (Rulebook workbook, sheet 4):
+  scope_in_version_description:   # when a release starts, its scope is written in the Jira version description
+    required: true
+  completion_summary:             # when a release is done, produce this summary
+    planned_vs_actual_points: true
+    delay_days: true
+    list_epics_as_features: true  # each release feature is an epic
+  warn_if_missing: ["QA - App Security Reports", "Release Notes"]   # warn, not only fail, when these are not uploaded
+frs:                         # Rulebook workbook, sheet 6
+  template_applies_to: ["Product Requirement", "Product Description"]   # NOT YET CHECKED BY CODE: both documents must follow the agreed template
+refinement:                  # Rulebook workbook, sheet 7. NOT YET CHECKED BY CODE
+  horizon_sprints: 2         # the top of the backlog that fills the next two sprints
+  agenda_order: [moscow, blocked_by_this]   # order the refinement agenda by MoSCoW priority, then by what it blocks
+  moscow_field:              # left empty for now: the field or label holding Must / Should / Could / Won't
+  invest_review: true        # model-assisted INVEST review (mid model tier)
+  flag_duplicate_titles: true
+  flag_uniform_estimates: true
+sprint:                      # Rulebook sheet 12. NOT YET CHECKED BY CODE
+  max_days_after_end: 1      # warn when a sprint is still active more than this many days after its end date
+  length_tolerance_days: 2   # a sprint may differ from sprint_length_days by this much (agreed: recent sprints ran 12 to 13 days)
+  max_close_lag_days: 1      # warn when a sprint is closed more than this many days after its end date
+  closed_sprints_checked: 2  # how many of the latest closed sprints the closure watch looks at
+  max_carry_count:           # TODO: how many sprints in a row an item may stay before it is flagged
+  patch_before_base: true    # warn when a patch version is dated before its base release
+  duplicate_titles: true     # warn when two stories share a title
+metrics:                     # Rulebook sheet 8. NOT YET CHECKED BY CODE
+  lead_and_cycle_time: true
+  scope_change: true
+  defects_vs_stories: true   # defects are sub-tasks of type Defect under a story
+  carry_over_max_pct:        # TODO: share of a sprint's points that may roll over
+  aging_days:                # TODO: an item older than this is reported as ageing
+time:                        # Rulebook sheet 13. NOT YET CHECKED BY CODE. Team totals only, never per person
+  done_requires_worklog: true
+  time_on_closed_sprint_items: info
+  ceremony_issue_type: Meeting   # ceremony hours are logged on this issue type
+  no_worklog_after_days:     # TODO: an in-progress item with no time after this many days
+  over_estimate_pct:         # TODO: time logged above the estimate by more than this percentage
+notifications:               # NOT YET CHECKED BY CODE: today every message goes to the one release webhook
+  team: "MFS-Compliance"     # Microsoft Teams team; one channel per purpose, each with its own webhook URL in an env var
+  channels:
+    daily:      {name: Daily-Compliance, webhook_env: TEAMS_WEBHOOK_DAILY, people: []}       # Daily Scrum Updates
+    weekly:     {name: Weekly-Compliance, webhook_env: TEAMS_WEBHOOK_WEEKLY, people: []}      # TODO: which reports go to the weekly channel
+    release:    {name: Release-Compliance, webhook_env: TEAMS_WEBHOOK_RELEASE, people: []}     # overdue releases, release documents, release plan
+    escalation: {name: Escalation, webhook_env: TEAMS_WEBHOOK_ESCALATION, people: []}   # private channel
+  escalation:
+    groups: [delayed_sprint, delayed_release, definition_of_ready, sprint_planning]
+    # delayed_sprint = sprint past its end or closed late; delayed_release = release_overdue at fail level;
+    # definition_of_ready = any dor_* failure; sprint_planning = any planning compliance failure
+    severity_at_least: fail  # confirmed: escalate failures only, not warnings
+schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel Teams sender and its counters (python -m agent.cli teams-send). NOT built: the runner that produces the items and calls it on a timer
+  timezone: Asia/Calcutta    # assumed from the Jira site: CONFIRM
+  working_days: [Mon, Tue, Wed, Thu, Fri]
+  daily_time: "12:00"        # every daily job runs at 12:00 on a working day
+  heartbeat:                 # built 8 Dec: an alert when no real run is recorded on a working day
+    check_time: "14:00"      # schedule the heartbeat command after the 12:00 run
+    channel: escalation
+  jobs:
+    sprint_closure_watch:    # built 8 Dec: a sprint past its end, not the agreed length, or completed early or late
+      channel: daily
+      escalate: {after_days: 3, channel: escalation, times: 1}   # a delayed sprint goes to the escalation channel
+    data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
+      channel: weekly
+      every_days: 7
+    weekly_summary:          # added 8 Dec as a default (not decided by the team): one summary a week to the Weekly channel
+      channel: weekly
+      every_days: 7
+    daily_scrum_updates:     # was Daily Scrum Health
+      channel: daily
+      content: [open, in_progress, done]
+    sprint_planning_compliance:
+      starts: sprint_start
+      repeat: daily
+      channel: daily         # default chosen to keep it simple: the daily post goes to the Daily channel
+      stop_when: all_failures_resolved
+      escalate: {after_days: 3, channel: escalation, times: 1}   # default chosen: one escalation if still unresolved on day 3. CONFIRM
+    overdue_release:
+      starts: day_after_release_date
+      repeat: daily
+      max_posts: 5
+      channel: release
+      format: table          # the table is the main view
+      download:              # the card shows the table; CSV and Excel are attached to a Confluence page and linked from the card
+        formats: [csv, xlsx]
+        host: confluence_attachment
+      escalation: {channel: escalation, every_days: 2, max_posts: 4}   # after the 5 posts; stops after 4 escalation posts
+    release_documents:       # two tracks run side by side; the old timeline is kept
+      dedupe: one_message_per_version_per_day   # decided by me ("as appropriate"): when both tracks are due the same day, send one message
+      after_release: {reminder_days: [7, 14], escalate_after_days: 15}   # as in release_documents above
+      on_sprint_complete:
+        trigger: sprint_completed   # which sprint is not decided: default is any sprint completed while a released version still lacks documents
+        reminders: {every_days: 7, times: 2, channel: release}
+        escalation: {times: 2, every_days: 7, channel: escalation}    # spacing is a default. CONFIRM
+    prd_to_story:            # was FRS to Stories
+      input: [PRD, PPD]      # Product Requirement and Product Description document
+      output: epic_wise_story_list
+      publish: {target: confluence, channel: release, requires_approval: true}   # a Confluence WRITE: needs its own approval step and a write-scoped token
+    release_plan:
+      publish: {target: confluence}                # a Confluence WRITE, as above
+      notify: {channel: release, times: 1}
+      po_approval_first: false   # per your answer: plan page, then one notification to the Release team. The plan stays a proposal
+confluence_writes:           # built: agent/confluence_writer.py, python -m agent.cli confluence-publish (dry run unless --apply)
+  space: TCOM               # test space TCOM, confirmed by the team. Never the production space M5R
+  allowed_spaces: [TCOM]    # the writer refuses any other space
+  parent_page_id:            # TODO: optional parent page inside the space for new pages
+  private_space: true        # a new space is created private (visible only to its creator until shared)
+  uses: [story_list_page, release_plan_page, report_attachments]
+  dry_run_default: true
+  token_env: CONFLUENCE_WRITE_TOKEN   # separate write-scoped token; the read token is never used to write
 waivers: []                  # e.g. - {rule: stale_days, issue: KEY-12, reason: waiting on vendor, until: 2026-12-20}

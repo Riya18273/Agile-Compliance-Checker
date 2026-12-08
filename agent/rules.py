@@ -21,6 +21,7 @@ DEFAULTS: dict = {
         "open_question_label": "needs-clarification",
         "blocked_labels": ["blocked"],
         "in_progress_categories": ["indeterminate"],
+        "defect_issue_types": ["Defect"],  # sub-task types that hold defects: never checked as stories
     },
     "velocity": {"window_sprints": 3, "tolerance_pct": 10},
     "story": {
@@ -126,6 +127,27 @@ def validate_rules(rules: dict, source: str = "") -> None:
     if unknown:
         raise ValueError(f"Unknown definition_of_ready item(s) in {source or 'rules'}: {unknown}. "
                          f"Known items: {sorted(KNOWN_DOR)}")
+
+
+UNBUILT_RULES = [  # rule blocks that can be written in a team file but that no check reads yet
+    "planning.summary_on_start", "planning.subtask", "planning.scope_added_after_start",
+    "planning.open_defects_at_sprint_end", "planning.worklog_vs_capacity",
+    "daily.summary", "release_documents.scope_in_version_description", "release_documents.completion_summary",
+    "release_documents.warn_if_missing", "frs.template_applies_to", "refinement",
+    "sprint.max_carry_count", "sprint.patch_before_base", "sprint.duplicate_titles", "metrics", "time", "retro", "review",
+]
+
+
+def unbuilt_rules(rules: dict) -> list[str]:
+    """Rule blocks present in these rules that no check implements yet, so they have no effect."""
+    out = []
+    for dotted in UNBUILT_RULES:
+        node = rules
+        for part in dotted.split("."):
+            node = node.get(part) if isinstance(node, dict) else None
+        if node is not None:
+            out.append(dotted)
+    return out
 
 
 def load_rules(team: str, path: Path | None = None) -> tuple[dict, str, str]:

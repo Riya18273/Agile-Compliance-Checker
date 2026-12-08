@@ -43,6 +43,7 @@ class Sprint:
     goal: str
     start: datetime | None
     end: datetime | None
+    complete: datetime | None = None   # when the sprint was completed (closed sprints)
 
 
 @dataclass
@@ -148,7 +149,7 @@ class JiraClient:
 
     def sprints(self, board_id: int, state: str) -> list[Sprint]:
         out = [Sprint(s["id"], s["name"], s["state"], s.get("goal", "") or "", parse_dt(s.get("startDate")),
-                      parse_dt(s.get("endDate")))
+                      parse_dt(s.get("endDate")), parse_dt(s.get("completeDate")))
                for s in self._paged(f"/rest/agile/1.0/board/{board_id}/sprint", "values", {"state": state})]
         return out
 

@@ -8,7 +8,8 @@ import os
 import re
 import sys
 
-from .rules import load_rules
+from . import env
+from .rules import load_rules, unbuilt_rules
 
 REQUIRED_JIRA = ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]
 REQUIRED_CONF = ["CONFLUENCE_BASE_URL", "CONFLUENCE_EMAIL", "CONFLUENCE_API_TOKEN"]
@@ -124,10 +125,24 @@ def main() -> None:
     ap.add_argument("--board", type=int, required=True)
     ap.add_argument("--space", default="TPE")
     a = ap.parse_args()
+    loaded = env.load_env()
     rules, ver, src = load_rules(a.team)
     results = [("PASS" if "example" not in src and src != "built-in defaults" else "WARN",
                 f"Rules loaded from {src} @ {ver}" + ("" if "example" not in src and src != "built-in defaults"
                                                       else f": create rules/{a.team}.yaml for the team"))]
+    unbuilt = unbuilt_rules(rules)
+    if unbuilt:
+        results.append(("WARN", f"{len(unbuilt)} rule block(s) are recorded but no check reads them yet, so they have no effect: " + ", ".join(unbuilt)))
+    if env.ENV_FILE.exists():
+        results.append(("PASS" if env.gitignore_covers_env() else "FAIL",
+                        f"Loaded {len(loaded)} variable(s) from .env" + ("" if env.gitignore_covers_env() else ": .gitignore does not list .env, so it could be committed")))
+    from . import teams_sender
+    for x, y in teams_sender.duplicate_webhooks(rules):
+        results.append(("FAIL", f"The {x} and {y} Teams channels use the same webhook address"))
+    for n in env.shadowed():
+        results.append(("WARN", f"{n} is set in this PowerShell window with a different value than .env: the window's value wins. Run: Remove-Item Env:{n}"))
+    for n in env.duplicates():
+        results.append(("WARN", f"{n} is defined on more than one line of .env: only the last line is used"))
     results += check_env()
     if not all(os.environ.get(n) for n in REQUIRED_JIRA):
         results.append(("FAIL", "Skipping Jira checks: env vars missing"))

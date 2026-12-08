@@ -1,6 +1,7 @@
 # Secrets: never commit tokens or env files
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 
@@ -25,3 +26,6 @@ rules/*.yaml
 .claude/settings.local.json
 .DS_Store
 Thumbs.db
+
+# Local switch that turns real posting on for the scheduled tasks
+scripts/apply.flag

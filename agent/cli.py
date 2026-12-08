@@ -3,15 +3,22 @@
   python -m agent.cli daily    --team T --board 12
   python -m agent.cli route "is the next sprint ready for planning?" --team T --board 12
   python -m agent.cli docs     --team T --project KEY [--send]   (release documents; dry run unless --send)
+  python -m agent.cli run --team T --board 12 --project KEY [--jobs a,b] [--preview] [--apply]   (real messages from live Jira; dry run unless --apply)
+  python -m agent.cli heartbeat --team T [--apply]   (alert the Escalation channel when no run is recorded today)
+  python -m agent.cli teams-send --team T --items FILE [--apply] [--date YYYY-MM-DD] [--show-card]   (dry run unless --apply)
+  python -m agent.cli teams-status --team T                                   (per skill and channel: posted or not)
+  python -m agent.cli teams-test   --team T [--channel KEY] [--apply]        (a harmless test card per channel; dry run unless --apply)
+  python -m agent.cli confluence-publish --team T --bundle DIR [--space KEY] [--create-space] [--apply]   (dry run unless --apply)
 Add --explain to get a short LLM summary (small tier). Reports go to reports/, audit JSON to runs/."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from . import audit, checks, notify, release_docs
+from . import audit, checks, confluence_writer, env, heartbeat, notify, release_docs, runner, teams_sender
 from .jira import JiraClient
 from .rules import load_rules
 
@@ -104,11 +111,11 @@ def run_daily(a) -> None:
     shown, hidden = findings[:cap], max(0, len(findings) - cap)
     meta = {"Team": a.team, "Sprint": sprint.name, "Rules": f"{src} @ {ver}", "Issues checked": len(issues),
             "Calendar": "Weekends excluded; holidays and leave not modelled"}
-    text = render("Daily Scrum Health", meta, shown)
+    text = render("Daily Scrum Updates", meta, shown)
     if hidden:
         text += f"\n{hidden} lower-priority findings not shown (max_items_reported={cap}); see the audit JSON.\n"
     if a.explain:
-        text = render("Daily Scrum Health", meta, shown, _explain(text))
+        text = render("Daily Scrum Updates", meta, shown, _explain(text))
     rp, ap = _save("daily", a.team, (rules, ver, src), {"board": a.board, "sprint": sprint.id}, findings, text)
     print(text, f"\nReport: {rp}\nAudit:  {ap}")
 
@@ -232,7 +239,218 @@ def run_docs(a) -> None:
     print(text, f"\nReport: {rp}\nAudit:  {ap}")
 
 
+def run_confluence_publish(a) -> None:
+    """Publish a bundle of pages and attachments to an allowed Confluence space. Dry run unless --apply: a dry run makes no network call."""
+    rules, ver, src = load_rules(a.team)
+    cfg = rules.get("confluence_writes") or {}
+    allowed = cfg.get("allowed_spaces") or []
+    space = a.space or cfg.get("space") or ""
+    meta = {"Team": a.team, "Space": space, "Rules": f"{src} @ {ver}", "Mode": "APPLY" if a.apply else "dry run"}
+    findings: list = []
+    try:
+        bundle = confluence_writer.load_bundle(Path(a.bundle))
+        acts = confluence_writer.plan(bundle, space, a.create_space)
+        confluence_writer.check_allowed(space, allowed)
+        if a.apply:
+            acts = confluence_writer.ConfluenceWriter.from_env().publish(bundle, space, allowed, cfg.get("parent_page_id") or None, a.create_space)
+    except confluence_writer.PublishError as e:
+        findings.append(checks.Finding("confluence_publish", "fail", None, str(e), "Fix the setting named in the message and run again"))
+        acts = []
+    lines = [x.line() for x in acts]
+    text = render("Confluence Publish", meta, findings) + "\n" + "\n".join(lines) + ("\n\nDry run: nothing was written. Add --apply to write.\n" if not a.apply and not findings else "\n")
+    rp, ap = _save("confluence-publish", a.team, (rules, ver, src), {"space": space, "apply": a.apply, "actions": lines}, findings, text)
+    print(text, f"\nReport: {rp}\nAudit:  {ap}")
+    if findings:
+        raise SystemExit(1)
+
+
+def run_teams_send(a) -> None:
+    """Post due messages to the Teams channels from schedule.jobs. Dry run unless --apply: planning makes no network call."""
+    rules, ver, src = load_rules(a.team)
+    today = date.fromisoformat(a.date) if a.date else datetime.now().date()
+    state = teams_sender.load_state()
+    meta = {"Team": a.team, "Day": today.isoformat(), "Rules": f"{src} @ {ver}", "Mode": "APPLY" if a.apply else "dry run"}
+    findings: list = []
+    lines: list = []
+    posts: list = []
+    try:
+        items = json.loads(Path(a.items).read_text(encoding="utf-8"))
+        posts = teams_sender.plan_posts(items, rules, state, today)
+        lines = teams_sender.describe(posts, rules)
+        if a.apply:
+            try:
+                teams_sender.send_posts(posts, rules, state, today)
+            finally:
+                teams_sender.save_state(state)
+            lines = teams_sender.describe(posts, rules)
+    except (teams_sender.SenderError, OSError, ValueError, KeyError) as e:
+        findings.append(checks.Finding("teams_send", "fail", None, f"{type(e).__name__}: {e}", "Fix the setting or the items file named in the message"))
+        lines = teams_sender.describe(posts, rules) if posts else lines
+    if not posts and not findings:
+        lines = ["Nothing is due today (not a working day, a limit was reached, or no items)."]
+    text = render("Teams Send", meta, findings) + "\n" + "\n".join(lines) + ("\n\nDry run: nothing was posted. Add --apply to post.\n" if not a.apply and not findings else "\n")
+    if a.show_card:
+        text += "\n" + "\n".join(json.dumps(p.card, indent=1) for p in posts) + "\n"
+    rp, ap = _save("teams-send", a.team, (rules, ver, src), {"apply": a.apply, "day": today.isoformat(), "posts": lines}, findings, text)
+    print(text, f"\nReport: {rp}\nAudit:  {ap}")
+    if findings:
+        raise SystemExit(1)
+
+
+def run_teams_status(a) -> None:
+    """For every skill and channel: have messages been posted? Reads our own send records, makes no network call."""
+    rules, ver, src = load_rules(a.team)
+    state = teams_sender.load_state()
+    rows = teams_sender.status_rows(rules, state)
+    findings: list = []
+    lines = [f"{'Skill':<28} {'Channel':<22} {'Posts':>5} {'Items':>5}  {'Last post':<11} Webhook variable"]
+    for r in rows:
+        lines.append(f"{r['skill']:<28} {r['channel_name']:<22} {r['posts']:>5} {r['items']:>5}  {r['last'] or '-':<11} {r['env']}: {'set' if r['env_set'] else 'NOT SET'}")
+        if not r["known"]:
+            findings.append(checks.Finding("teams_channel", "fail", None, f"{r['skill']} posts to '{r['channel']}', which is not in notifications.channels", "Add the channel to the rules"))
+        elif not r["env_set"]:
+            findings.append(checks.Finding("teams_channel", "warn", None, f"{r['skill']} to {r['channel_name']}: {r['env']} is not set, so it cannot post", f"Create the workflow for {r['channel_name']} and put its address in .env"))
+        if r["posts"] == 0:
+            findings.append(checks.Finding("teams_posted", "warn", None, f"{r['skill']} has never posted to {r['channel_name']}", "Expected until its messages are produced and sent"))
+    for x, y in teams_sender.duplicate_webhooks(rules):
+        findings.append(checks.Finding("teams_duplicate_webhook", "fail", None, f"The {x} and {y} channels use the same webhook address, so one of them posts into the other",
+                                       "Give each channel its own workflow and address in .env"))
+    for n in env.shadowed():
+        findings.append(checks.Finding("env_shadowed", "warn", None, f"{n} is set in this PowerShell window with a different value than .env, so the window's value is used",
+                                       f"Run: Remove-Item Env:{n}   (or close and reopen PowerShell)"))
+    meta = {"Team": a.team, "Rules": f"{src} @ {ver}", "Records": str(teams_sender.STATE_FILE.name)}
+    text = render("Teams Post Status", meta, findings) + "\n" + "\n".join(lines) + "\n\nThis shows what we sent and the workflow accepted. It cannot see Teams: if a post is missing in a channel, open the workflow's run history in Power Automate.\n"
+    rp, ap = _save("teams-status", a.team, (rules, ver, src), {"rows": rows}, findings, text)
+    print(text, f"\nReport: {rp}\nAudit:  {ap}")
+
+
+def run_teams_test(a) -> None:
+    """Post a harmless test card to each channel (dry run unless --apply). Counters are not touched."""
+    rules, ver, src = load_rules(a.team)
+    findings: list = []
+    try:
+        results = teams_sender.send_tests(rules, a.channel, a.apply, datetime.now().strftime("%d %b %Y %H:%M"))
+    except teams_sender.SenderError as e:
+        findings.append(checks.Finding("teams_test", "fail", None, str(e), "Use a channel from notifications.channels"))
+        results = []
+    lines = []
+    for r in results:
+        lines.append(f"[{r['status']}] {r['name']} (env {r['env']}: {'set' if r['env_set'] else 'NOT SET'})" + (f": {r['detail']}" if r["detail"] else ""))
+        if r["status"] in ("failed", "sent") or a.shape:
+            lines.append(f"    address shape: {teams_sender.webhook_shape(os.environ.get(r['env'] or '-', ''))}")
+        if r["status"] in ("failed", "skipped"):
+            findings.append(checks.Finding("teams_test", "fail" if r["status"] == "failed" else "warn", None, f"{r['name']}: {r['detail']}", "Check the workflow and the variable in .env"))
+    for x, y in teams_sender.duplicate_webhooks(rules):
+        findings.append(checks.Finding("teams_duplicate_webhook", "fail", None, f"The {x} and {y} channels use the same webhook address, so one of them posts into the other",
+                                       "Give each channel its own workflow and address in .env"))
+    for n in env.shadowed():
+        findings.append(checks.Finding("env_shadowed", "warn", None, f"{n} is set in this PowerShell window with a different value than .env, so the window's value is used",
+                                       f"Run: Remove-Item Env:{n}   (or close and reopen PowerShell)"))
+    for n in env.duplicates():
+        findings.append(checks.Finding("env_duplicate", "warn", None, f"{n} is defined on more than one line of .env: only the last line is used",
+                                       "Keep one line for it and delete the others"))
+    meta = {"Team": a.team, "Rules": f"{src} @ {ver}", "Mode": "APPLY" if a.apply else "dry run"}
+    tail = "\n\nNow look in each channel for the test card.\n" if a.apply else "\n\nDry run: nothing was posted. Add --apply to post a test card to each channel.\n"
+    text = render("Teams Channel Test", meta, findings) + "\n" + "\n".join(lines) + tail
+    rp, ap = _save("teams-test", a.team, (rules, ver, src), {"apply": a.apply, "results": results}, findings, text)
+    print(text, f"\nReport: {rp}\nAudit:  {ap}")
+    if any(f.severity == "fail" for f in findings):
+        raise SystemExit(1)
+
+
+def run_runner(a) -> None:
+    """Read live Jira, build each skill's real messages and post them to their channels. Dry run unless --apply.
+    --preview posts each skill's real content once, marked as a preview, ignoring the schedule and without touching the counters."""
+    rules, ver, src = load_rules(a.team)
+    now = datetime.now()
+    today = date.fromisoformat(a.date) if a.date else now.date()
+    wanted = [j.strip() for j in a.jobs.split(",")] if a.jobs else list(runner.SUPPORTED)
+    findings: list = []
+    items: list = []
+    failures: list = []
+    unbuilt = [j for j in wanted if j in runner.NOT_BUILT]
+    ctx = runner.Context(JiraClient(), rules, a.board, a.project, today, now)
+    for job in [j for j in wanted if j not in runner.NOT_BUILT]:
+        try:
+            items += runner.build_items(job, ctx)
+        except Exception as e:  # noqa: BLE001  one failing job must not stop the others
+            failures.append((job, type(e).__name__))
+            findings.append(checks.Finding("runner_job", "fail", None, f"{job} failed: {runner.safe_error(e)}", "Run python -m agent.doctor to check access"))
+    for problem in ctx.problems:     # a part of a message could not be read: say so, never stay silent
+        failures.append(("weekly_summary (" + problem.split(":")[0] + ")", "ReadError"))
+        findings.append(checks.Finding("runner_part", "warn", None, problem, "Run python -m agent.doctor to check Confluence access"))
+    state = teams_sender.load_state() if not a.preview else {}
+    lines: list = []
+    posts: list = []
+    try:
+        posts = teams_sender.plan_posts(items, rules, state, today, force=a.preview)
+        lines = teams_sender.describe(posts, rules)
+        if a.apply:
+            try:
+                teams_sender.send_posts(posts, rules, state, today)
+            finally:
+                if not a.preview:
+                    teams_sender.save_state(state)
+            lines = teams_sender.describe(posts, rules)
+    except teams_sender.SenderError as e:
+        findings.append(checks.Finding("teams_send", "fail", None, str(e), "Fix the setting named in the message"))
+    if failures:
+        alert = teams_sender.alert_post(rules, [j for j, _ in failures], today)
+        lines.append(f"[{'sent' if a.apply else 'planned'}] escalation alert: {len(failures)} job(s) failed: " + ", ".join(j for j, _ in failures))
+        if a.apply:
+            try:
+                teams_sender.send_posts([alert], rules, {}, today)
+            except teams_sender.SenderError as e:
+                findings.append(checks.Finding("teams_alert", "fail", None, str(e), "Check TEAMS_WEBHOOK_ESCALATION"))
+    if a.apply and not a.preview and not any(f.rule == "teams_send" for f in findings):
+        hb = heartbeat.load()
+        heartbeat.record(hb, today, [j for j in wanted if j not in runner.NOT_BUILT], [j for j, _ in failures])
+        heartbeat.save(hb)
+        lines.append("Run recorded for the heartbeat check.")
+    if unbuilt:
+        lines.append("Not built yet, skipped: " + ", ".join(unbuilt))
+    if not posts and not failures:
+        lines.append("Nothing is due today (not a working day, a limit was reached, or nothing to report).")
+    meta = {"Team": a.team, "Day": today.isoformat(), "Rules": f"{src} @ {ver}", "Mode": ("APPLY" if a.apply else "dry run") + (", PREVIEW" if a.preview else "")}
+    text = render("Compliance Run", meta, findings) + chr(10) + chr(10).join(lines)
+    if posts:
+        text += chr(10) + chr(10) + "What the messages say:" + chr(10) + (chr(10) + chr(10)).join(teams_sender.readable(p) for p in posts)
+    text += (chr(10) + chr(10) + "Dry run: nothing was posted. Add --apply to post." + chr(10)) if not a.apply else chr(10)
+    rp, ap = _save("run", a.team, (rules, ver, src), {"jobs": wanted, "apply": a.apply, "preview": a.preview, "posts": lines}, findings, text)
+    print(text, f"{chr(10)}Report: {rp}{chr(10)}Audit:  {ap}")
+    if any(f.severity == "fail" for f in findings):
+        raise SystemExit(1)
+
+
+def run_heartbeat(a) -> None:
+    """Check that a real run was recorded today and alert the Escalation channel if not. Dry run unless --apply."""
+    rules, ver, src = load_rules(a.team)
+    today = date.fromisoformat(a.date) if a.date else datetime.now().date()
+    sched = rules.get("schedule") or {}
+    status, detail = heartbeat.check(heartbeat.load(), today, sched.get("working_days") or teams_sender.DAYS[:5])
+    findings: list = []
+    lines = [f"[{status}] {detail}"]
+    if status == "missing":
+        channel = (sched.get("heartbeat") or {}).get("channel", "escalation")
+        try:
+            post = teams_sender.notice_post(rules, channel, "heartbeat", "Compliance helper: no run today",
+                                            f"{today.isoformat()}: {detail}. Nothing was checked or reported today: do not read the silence as compliant. "
+                                            "Check that the computer is on, the scheduled task ran, and the tokens are valid (python -m agent.doctor).")
+            lines.append(f"[{'sent' if a.apply else 'planned'}] alert to the {channel} channel")
+            if a.apply:
+                teams_sender.send_posts([post], rules, {}, today)
+        except teams_sender.SenderError as e:
+            findings.append(checks.Finding("heartbeat", "fail", None, str(e), "Check TEAMS_WEBHOOK_ESCALATION and the channel in the rules"))
+    meta = {"Team": a.team, "Day": today.isoformat(), "Rules": f"{src} @ {ver}", "Mode": "APPLY" if a.apply else "dry run"}
+    text = render("Run Heartbeat", meta, findings) + chr(10) + chr(10).join(lines) + chr(10)
+    rp, ap = _save("heartbeat", a.team, (rules, ver, src), {"status": status, "apply": a.apply}, findings, text)
+    print(text, f"{chr(10)}Report: {rp}{chr(10)}Audit:  {ap}")
+    if findings or (status == "missing" and not a.apply):
+        raise SystemExit(1 if findings else 0)
+
+
 def main() -> None:
+    env.load_env()   # values from the local .env file; real environment variables win
     ap = argparse.ArgumentParser(prog="agent.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("planning", "daily", "route"):
@@ -251,6 +469,37 @@ def main() -> None:
     dc.add_argument("--team", required=True)
     dc.add_argument("--project", required=True, help="Jira project key")
     dc.add_argument("--send", action="store_true", help="really send the messages (default: dry run)")
+    cp = sub.add_parser("confluence-publish", help="publish a bundle of pages and attachments to an allowed Confluence space")
+    cp.add_argument("--team", required=True)
+    cp.add_argument("--bundle", required=True, help="folder made by agent/confluence_pages.py")
+    cp.add_argument("--space", help="space key; default confluence_writes.space")
+    cp.add_argument("--create-space", action="store_true", help="create the space first, as a private space")
+    cp.add_argument("--apply", action="store_true", help="really write (default: dry run)")
+    ts = sub.add_parser("teams-send", help="post due messages to the Teams channels (dry run unless --apply)")
+    ts.add_argument("--team", required=True)
+    ts.add_argument("--items", required=True, help="JSON list of items: job, key, title, columns, row, text, download_url")
+    ts.add_argument("--date", help="treat this day as today (YYYY-MM-DD), for checking a schedule")
+    ts.add_argument("--show-card", action="store_true", help="print the card JSON of each planned post")
+    ts.add_argument("--apply", action="store_true", help="really post (default: dry run)")
+    tt = sub.add_parser("teams-status", help="for every skill and channel: have messages been posted?")
+    tt.add_argument("--team", required=True)
+    tc = sub.add_parser("teams-test", help="post a harmless test card to each channel (dry run unless --apply)")
+    tc.add_argument("--team", required=True)
+    tc.add_argument("--channel", help="only this channel key: daily, weekly, release or escalation")
+    tc.add_argument("--apply", action="store_true", help="really post (default: dry run)")
+    tc.add_argument("--shape", action="store_true", help="show the safe shape of each channel's address, including the start of its workflow id")
+    rn = sub.add_parser("run", help="read live Jira, build each skill's real messages and post them (dry run unless --apply)")
+    rn.add_argument("--team", required=True)
+    rn.add_argument("--board", type=int, required=True)
+    rn.add_argument("--project", required=True, help="Jira project key")
+    rn.add_argument("--jobs", help="comma list; default: every built job")
+    rn.add_argument("--date", help="treat this day as today (YYYY-MM-DD)")
+    rn.add_argument("--preview", action="store_true", help="post each skill's real content once, marked as a preview, without touching the counters")
+    rn.add_argument("--apply", action="store_true", help="really post (default: dry run)")
+    hb = sub.add_parser("heartbeat", help="alert the Escalation channel if no run is recorded today (dry run unless --apply)")
+    hb.add_argument("--team", required=True)
+    hb.add_argument("--date", help="treat this day as today (YYYY-MM-DD)")
+    hb.add_argument("--apply", action="store_true", help="really post the alert (default: dry run)")
     a = ap.parse_args()
     cmd = route(a.text) if a.cmd == "route" else a.cmd
     if cmd == "planning":
@@ -264,8 +513,20 @@ def main() -> None:
             print("Use: python -m agent.cli releases --team <team> --project <KEY> [--send]")
     elif cmd == "docs":
         run_docs(a)
+    elif cmd == "heartbeat":
+        run_heartbeat(a)
+    elif cmd == "run":
+        run_runner(a)
+    elif cmd == "teams-send":
+        run_teams_send(a)
+    elif cmd == "teams-status":
+        run_teams_status(a)
+    elif cmd == "teams-test":
+        run_teams_test(a)
+    elif cmd == "confluence-publish":
+        run_confluence_publish(a)
     elif cmd == "frs":
-        print("Use: python run.py --title '<FRS title>'  (FRS-to-Stories graph)")
+        print("Use: python run.py --title '<FRS title>'  (PRD/PPD to Story graph)")
     elif cmd in NOT_BUILT:
         print(f"The '{cmd}' agent is designed (see .claude/skills/) but not built yet.")
     else:

@@ -9,6 +9,8 @@ from agent.graph import build_graph
 
 
 def main():
+    from agent import env
+    env.load_env()   # local .env file; real environment variables win
     ap = argparse.ArgumentParser()
     ap.add_argument("--space", default="TPE")
     ap.add_argument("--title")

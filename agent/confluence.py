@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import os
 
-from bs4 import BeautifulSoup
-
 from .retry import get_json
 
 
@@ -18,6 +16,7 @@ def _get(path: str, params: dict | None = None, attempts: int = 3) -> dict:
 
 
 def _storage_to_text(html: str) -> str:
+    from bs4 import BeautifulSoup   # imported here: only turning page HTML into text needs it
     soup = BeautifulSoup(html, "html.parser")
     for h in soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]):
         h.insert_before("\n" + "#" * int(h.name[1]) + " ")
