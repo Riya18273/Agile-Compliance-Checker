@@ -11,8 +11,8 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "weekly_summary", "data_quality"]
-NOT_BUILT = ["prd_to_story", "release_plan"]
+SUPPORTED = ["daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
 # What a rule id means to a person who reads the card.
@@ -109,6 +109,7 @@ class Context:
         self.problems: list[str] = []      # parts of a message that could not be read: reported and alerted, never silent
         self.state: dict = {}              # the post counters, so a job knows which items already started their ladder
         self.preview = False
+        self.plan_info = None              # set by the release_plan job: the plan the page is built from
         self._sprint = False
         self._issues = None
         self._velocity = False
@@ -130,8 +131,8 @@ class Context:
     def velocity(self):
         if self._velocity is False:
             window = self.rules["velocity"]["window_sprints"]
-            hist = [sum(i.points or 0 for i in self.jira.sprint_issues(s.id, self.rules["jira"]) if i.status_category == "done")
-                    for s in self.jira.sprints(self.board, "closed")[-window:]]
+            closed = self.jira.sprints(self.board, "closed")[-window:]
+            hist = checks.velocity_history([self.jira.sprint_issues(s.id, self.rules["jira"]) for s in closed])
             self._velocity = checks.velocity_average(hist, window)
         return self._velocity
 
@@ -283,6 +284,10 @@ def build_items(job: str, ctx: Context) -> list[dict]:
                           "widths": [2, 2, 1, 6], "row": [d.version, d.release_date.isoformat(), f"{len(d.missing)} of {len(d.results)}", _names(d.missing, 4)],
                           "text": why, "actions": button})
         return items
+    if job == "release_plan":
+        from . import plan_job
+        ctx.plan_info = plan_job.build_plan(ctx)
+        return [plan_job.notice_item(ctx.plan_info)]
     if job == "sprint_closure_watch":
         return [{"job": job, "key": f"{f.issue_key}:{f.rule}", "title": "Sprint closure watch", "columns": ["Check", "What we found", "What to do"], "widths": [2, 6, 4],
                  "row": [label(f.rule), f.evidence, f.suggestion], "text": "Sprint timing against the agreed rules."}

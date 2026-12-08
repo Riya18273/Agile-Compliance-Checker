@@ -153,6 +153,17 @@ class JiraClient:
                for s in self._paged(f"/rest/agile/1.0/board/{board_id}/sprint", "values", {"state": state})]
         return out
 
+    def backlog_issues(self, board_id: int, jira_cfg: dict, jql: str, limit: int = 300) -> list[Issue]:
+        """The board's backlog in rank order, filtered by `jql`, at most `limit` issues. Read only."""
+        from itertools import islice
+        fields = ["summary", "issuetype", "status", "assignee", "description", "labels", "updated", "issuelinks",
+                  "parent", "fixVersions", "components", "subtasks", jira_cfg["story_points_field"]]
+        for extra in (jira_cfg.get("acceptance_criteria_field"), jira_cfg.get("epic_link_field"), jira_cfg.get("flagged_field")):
+            if extra:
+                fields.append(extra)
+        raw = self._paged(f"/rest/agile/1.0/board/{board_id}/backlog", "issues", {"fields": ",".join(fields), "jql": jql})
+        return [normalise_issue(r, jira_cfg) for r in islice(raw, limit)]
+
     def sprint_issues(self, sprint_id: int, jira_cfg: dict) -> list[Issue]:
         fields = ["summary", "issuetype", "status", "assignee", "description", "labels", "updated", "issuelinks",
                   "parent", "fixVersions", "components", "timespent", "worklog", "subtasks", jira_cfg["story_points_field"]]

@@ -199,10 +199,11 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     release_plan:
       publish: {target: confluence}                # a Confluence WRITE, as above
       notify: {channel: release, times: 1}
+      backlog_limit: 300         # how many ranked, estimated stories are read for the plan
       po_approval_first: false   # per your answer: plan page, then one notification to the Release team. The plan stays a proposal
 confluence_writes:           # built: agent/confluence_writer.py, python -m agent.cli confluence-publish (dry run unless --apply)
   space: TCOM               # test space TCOM, confirmed by the team. Never the production space M5R
-  refresh_pages: [Overdue releases]   # the only pages the refresh may update, as a new version each
+  refresh_pages: [Overdue releases, "Release plan *"]   # the only pages the refresh may update, as a new version each
   allowed_spaces: [TCOM]    # the writer refuses any other space
   parent_page_id:            # TODO: optional parent page inside the space for new pages
   private_space: true        # a new space is created private (visible only to its creator until shared)

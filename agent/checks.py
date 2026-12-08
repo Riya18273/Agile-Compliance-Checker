@@ -346,3 +346,15 @@ def data_quality_detail(issues: list[Issue], rules: dict) -> list[tuple[str, int
 def data_quality(issues: list[Issue], rules: dict) -> list[tuple[str, int, int]]:
     """The same counts without the keys: [(field, items that have it, items checked)]."""
     return [(n, h, t) for n, h, t, _ in data_quality_detail(issues, rules)]
+
+
+def velocity_history(per_sprint_issues: list[list[Issue]]) -> list[float]:
+    """Points completed per sprint, oldest first. A finished item is counted once, in the newest of the given sprints it appears in, so a story
+    that was carried through several sprints is not counted again in each one. Counting it every time would overstate the velocity."""
+    seen: set[str] = set()
+    out: list[float] = []
+    for issues in reversed(per_sprint_issues):
+        done = [i for i in issues if i.status_category == "done" and i.key not in seen]
+        out.append(sum(i.points or 0 for i in done))
+        seen.update(i.key for i in issues if i.status_category == "done")
+    return list(reversed(out))

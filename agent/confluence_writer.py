@@ -28,6 +28,7 @@ class Action:
     target: str
     detail: str = ""
     status: str = "planned"   # planned | created | updated | exists | failed
+    page_id: str = ""         # for a page action: its id once known
 
     def line(self) -> str:
         return f"[{self.status}] {self.kind}: {self.target}" + (f" ({self.detail})" if self.detail else "")
@@ -182,7 +183,9 @@ class ConfluenceWriter:
         A page that does not exist yet is created. Every page title must be on `managed`, so nothing else can be overwritten."""
         check_allowed(space_key, allowed)
         titles = [p["title"] for p in bundle.get("pages", [])]
-        not_managed = [t for t in titles if t not in (managed or [])]
+        def allowed_title(t: str) -> bool:      # an entry ending in * is a prefix, for example "Release plan *"
+            return any(t == m or (m.endswith("*") and t.startswith(m[:-1])) for m in (managed or []))
+        not_managed = [t for t in titles if not allowed_title(t)]
         if not_managed:
             raise PublishError("Not on confluence_writes.refresh_pages, so it will not be updated: " + ", ".join(not_managed))
         out: list[Action] = []
@@ -198,6 +201,7 @@ class ConfluenceWriter:
             else:
                 pid = self.create_page(space_key, p["title"], html, None)
                 a.status = "created"
+            a.page_id = pid
             out.append(a)
             for name in p.get("attachments", []):
                 b = Action("attachment", name, f"on '{p['title']}'")

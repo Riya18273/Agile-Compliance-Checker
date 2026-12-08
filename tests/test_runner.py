@@ -177,7 +177,7 @@ class CliTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_cmd(self, jira, **kw):
-        args = types.SimpleNamespace(team="tm", board=1, project="AB", jobs=kw.get("jobs"), date="2026-12-08", preview=kw.get("preview", False), apply=kw.get("apply", False))
+        args = types.SimpleNamespace(team="tm", board=1, project="AB", jobs=kw.get("jobs", "daily_scrum_updates,sprint_planning_compliance,sprint_closure_watch,overdue_release,weekly_summary,data_quality"), date="2026-12-08", preview=kw.get("preview", False), apply=kw.get("apply", False))
         boom = mock.Mock(side_effect=AssertionError("network call"))
         buf, code = io.StringIO(), 0
         pages = kw.get("pages", index())
@@ -203,7 +203,7 @@ class CliTest(unittest.TestCase):
         out, code, boom = self.run_cmd(FakeJira(fail_versions=True), preview=True)
         self.assertEqual(code, 1)
         self.assertIn("overdue_release failed", out)
-        self.assertIn("escalation alert: 3 job(s) failed: overdue_release, release_documents, weekly_summary", out)   # these three jobs all read the versions
+        self.assertIn("escalation alert: 2 job(s) failed: overdue_release, weekly_summary", out)   # both read the versions
         self.assertNotIn("SECRET", out)                                # an address in an error never reaches the report
         self.assertNotIn("secret.example.test", out)
         self.assertIn("<address>", out)

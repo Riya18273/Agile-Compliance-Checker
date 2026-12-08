@@ -18,7 +18,7 @@ import os
 from datetime import date, datetime
 from pathlib import Path
 
-from . import audit, checks, confluence_writer, env, heartbeat, notify, release_docs, runner, teams_sender
+from . import audit, checks, confluence_writer, env, heartbeat, notify, plan_job, release_docs, runner, teams_sender
 from .jira import JiraClient
 from .rules import load_rules
 
@@ -84,13 +84,12 @@ def run_planning(a) -> None:
         raise SystemExit(f"No {a.sprint_state} sprint on board {a.board}")
     sprint = cands[0]
     issues = jira.sprint_issues(sprint.id, rules["jira"])
-    history = [sum(i.points or 0 for i in jira.sprint_issues(s.id, rules["jira"]) if i.status_category == "done")
-               for s in jira.sprints(a.board, "closed")[-rules["velocity"]["window_sprints"]:]]
+    history = checks.velocity_history([jira.sprint_issues(s.id, rules["jira"]) for s in jira.sprints(a.board, "closed")[-rules["velocity"]["window_sprints"]:]])
     vel = checks.velocity_average(history, rules["velocity"]["window_sprints"])
     findings = checks.check_planning(sprint, issues, vel, rules, datetime.now().date())
     meta = {"Team": a.team, "Sprint": f"{sprint.name} ({sprint.state})", "Rules": f"{src} @ {ver}",
             "Issues checked": len(issues), "Average velocity": f"{vel:.1f}" if vel is not None else "n/a",
-            "Note": "Velocity = points of done issues currently in each closed sprint"}
+            "Note": "Velocity = points completed per closed sprint; a finished item is counted once, in the newest sprint it belongs to"}
     text = render("Sprint Planning Compliance", meta, findings)
     if a.explain:
         text = render("Sprint Planning Compliance", meta, findings, _explain(text))
@@ -390,6 +389,17 @@ def run_runner(a) -> None:
             for i in over:
                 i["download_url"] = ""
                 i["text"] = "The download page could not be refreshed today, so no download link is shown."
+    plan_lines: list = []
+    if ctx.plan_info is not None:
+        plan_lines, plan_ok, plan_problem, plan_url = plan_job.publish_plan_page(rules, ctx.plan_info, now, a.apply, a.preview, REPORTS / "snapshots" / "release_plan")
+        note = next((i for i in items if i["job"] == "release_plan"), None)
+        if note is not None and plan_url and plan_ok:
+            note["actions"] = [{"title": "Open the plan page", "url": plan_url}] + note.get("actions", [])
+        if not plan_ok:
+            failures.append(("release_plan (plan page)", "PublishError"))
+            findings.append(checks.Finding("plan_page", "warn", None, plan_problem, "Check CONFLUENCE_WRITE_TOKEN in .env and confluence_writes in the rules"))
+            if note is not None:
+                note["text"] += " The plan page could not be updated today."
     for problem in ctx.problems:     # a part of a message could not be read: say so, never stay silent
         failures.append(("weekly_summary (" + problem.split(":")[0] + ")", "ReadError"))
         findings.append(checks.Finding("runner_part", "warn", None, problem, "Run python -m agent.doctor to check Confluence access"))
@@ -421,7 +431,7 @@ def run_runner(a) -> None:
         heartbeat.record(hb, today, [j for j in wanted if j not in runner.NOT_BUILT], [j for j, _ in failures])
         heartbeat.save(hb)
         lines.append("Run recorded for the heartbeat check.")
-    lines += snap_lines
+    lines += snap_lines + plan_lines
     if unbuilt:
         lines.append("Not built yet, skipped: " + ", ".join(unbuilt))
     if not posts and not failures:
