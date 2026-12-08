@@ -43,6 +43,8 @@ class Post:
     rows: list = field(default_factory=list)
     widths: list = field(default_factory=list)
     download_url: str = ""
+    actions: list = field(default_factory=list)   # [{title, url}] buttons, https only
+    tables: list = field(default_factory=list)   # extra tables after the main one: {heading, columns, rows, widths}
     keys: list = field(default_factory=list)      # [(item key, stage)]
     reasons: list = field(default_factory=list)
     card: dict = field(default_factory=dict)
@@ -133,9 +135,17 @@ def _card(post: Post, limit: int = 28000) -> dict:
             b.append(_table(post.columns, rows, post.widths if len(post.widths) == len(post.columns) else [1] * len(post.columns)))
         if len(rows) < len(post.rows):
             b.append(_text("%d more rows: see the download." % (len(post.rows) - len(rows)), isSubtle=True))
+        for t in post.tables:
+            if t.get("heading"):
+                b.append(_text(t["heading"], weight="Bolder"))
+            n = len(t["columns"])
+            b.append(_table(t["columns"], t["rows"], t.get("widths") if len(t.get("widths") or []) == n else [1] * n))
         card = {"type": "AdaptiveCard", "version": "1.5", "body": b}
+        buttons = [{"type": "Action.OpenUrl", "title": a["title"], "url": a["url"]} for a in post.actions if str(a.get("url", "")).startswith("https://")]
         if post.download_url.startswith("https://"):
-            card["actions"] = [{"type": "Action.OpenUrl", "title": "Download CSV or Excel", "url": post.download_url}]
+            buttons.append({"type": "Action.OpenUrl", "title": "Download CSV or Excel", "url": post.download_url})
+        if buttons:
+            card["actions"] = buttons
         msg = message(card)
         if size_ok(msg, limit) or not rows:
             return msg
@@ -165,7 +175,10 @@ def plan_posts(items: list[dict], rules: dict, state: dict, today: date, force: 
             if p is None:
                 p = posts[gk] = Post(d.channel, job, title, it.get("text", ""), list(it.get("columns") or []),
                                      rows=[list(r) for r in (it.get("rows_table") or [])], widths=list(it.get("widths") or []),
-                                     download_url=it.get("download_url", ""))
+                                     download_url=it.get("download_url", ""), tables=[dict(t) for t in (it.get("tables") or [])])
+            for a in it.get("actions") or []:
+                if a not in p.actions:
+                    p.actions.append(a)
             if grouped:
                 p.rows.append(it["row"])
             p.keys.append((it["key"], d.stage))
@@ -345,6 +358,11 @@ def readable(post: Post, max_rows: int = 15) -> str:
         out += [" | ".join(str(c) for c in r) for r in post.rows[:max_rows]]
         if len(post.rows) > max_rows:
             out.append(f"... {len(post.rows) - max_rows} more rows")
+    for t in post.tables:
+        out.append((t.get("heading") or "") + chr(10) + " | ".join(t["columns"]))
+        out += [" | ".join(str(c) for c in r) for r in t["rows"][:max_rows]]
+    for a in post.actions:
+        out.append("[button] " + a["title"])
     if post.download_url:
         out.append("[button] Download CSV or Excel")
     return chr(10).join(out)

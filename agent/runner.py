@@ -9,7 +9,7 @@ import re
 from datetime import date, datetime
 
 from . import checks
-from .confluence_pages import jira_url
+from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
 SUPPORTED = ["daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "weekly_summary", "data_quality"]
 NOT_BUILT = ["release_documents", "prd_to_story", "release_plan"]
@@ -49,6 +49,35 @@ def md_link(key: str) -> str:
     """The key as a Markdown link to the issue (Teams renders it), or plain text when no https Jira address is configured."""
     url = jira_url(os.environ.get("JIRA_BASE_URL", ""), key)
     return f"[{key}]({url})" if url else key
+
+
+def jira_base() -> str:
+    return os.environ.get("JIRA_BASE_URL", "")
+
+
+def keys_cell(keys: list[str], limit: int = 6) -> str:
+    """Issue keys as Jira links, at most `limit`, then how many more."""
+    keys = list(dict.fromkeys(keys))
+    cell = ", ".join(md_link(k) for k in keys[:limit])
+    return cell + (f" +{len(keys) - limit} more" if len(keys) > limit else "")
+
+
+def jira_action(keys: list[str], what: str = "items") -> list[dict]:
+    """A button that opens one Jira search with exactly these issues. Nothing when no Jira address is set."""
+    keys = list(dict.fromkeys(keys))
+    url = jira_search_url(jira_base(), keys)
+    noun = what.replace("items", "item", 1) if len(keys) == 1 else what
+    return [{"title": f"Open the {len(keys)} {noun} in Jira", "url": url}] if url else []
+
+
+def releases_action(project: str) -> list[dict]:
+    url = jira_releases_url(jira_base(), project)
+    return [{"title": "Open the releases page in Jira", "url": url}] if url else []
+
+
+def version_link(project: str, v) -> str:
+    url = jira_version_url(jira_base(), project, v.id)
+    return f"[{v.name}]({url})" if url else v.name
 
 
 def load_doc_pages(rules: dict) -> list:
@@ -155,14 +184,15 @@ def planning_items(ctx: Context) -> list[dict]:
     text = (f"{len(ctx.issues)} items in the sprint; {stories} need attention before the sprint can be called ready. "
             "Each row lists what is still missing.") if by_issue else ""
     items = []
+    button = jira_action([k for k in by_issue if k], "items failing readiness")
     for key, fs in by_issue.items():
         missing = "; ".join(dict.fromkeys(label(f.rule) for f in fs))
         if key:
             items.append({"job": "sprint_planning_compliance", "key": key, "title": title, "columns": ["Item", "Title", "Missing"], "widths": [2, 4, 5],
-                          "row": [md_link(key), titles.get(key, "")[:55], missing], "text": text})
+                          "row": [md_link(key), titles.get(key, "")[:55], missing], "text": text, "actions": button})
         else:
             items.append({"job": "sprint_planning_compliance", "key": "sprint:" + fs[0].rule, "title": title, "columns": ["Item", "Title", "Missing"], "widths": [2, 4, 5],
-                          "row": ["Sprint", ctx.sprint.name, missing], "text": text})
+                          "row": ["Sprint", ctx.sprint.name, missing], "text": text, "actions": button})
     items.sort(key=lambda i: 0 if i["key"].startswith("sprint:") else 1)   # the sprint-level row first
     return items
 
@@ -172,7 +202,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
     if job == "overdue_release":
         url = (jobs[job].get("download") or {}).get("page_url", "")
         return [{"job": job, "key": v.name, "title": "Overdue releases", "columns": ["Version", "Due date", "Days late", "Severity"],
-                 "row": [v.name, v.release_date.isoformat(), (ctx.today - v.release_date).days, f.severity], "download_url": url} for v, f in ctx.overdue()]
+                 "row": [version_link(ctx.project, v), v.release_date.isoformat(), (ctx.today - v.release_date).days, f.severity], "download_url": url,
+                 "actions": releases_action(ctx.project)} for v, f in ctx.overdue()]
     if job == "sprint_planning_compliance":
         return planning_items(ctx)
     if job == "daily_scrum_updates":
@@ -182,27 +213,37 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         rows = []
         for _, name, cat in GROUPS:
             grp = [i for i in ctx.issues if i.status_category == cat]
-            rows.append([name, len(grp), _keys(grp)])
+            rows.append([name, len(grp), keys_cell([i.key for i in grp], 8)])
         found = ctx.daily_findings()
         cap = ctx.rules["daily"]["max_items_reported"]
+        titles = {i.key: i.summary for i in ctx.issues}
         lines = [f"Sprint ends {s.end.date().isoformat()}" + (f" ({(ctx.today - s.end.date()).days} days ago)" if s.end.date() < ctx.today else "") if s.end else "Sprint has no end date"]
-        lines += [f"{f.severity}: " + (f"{f.issue_key}: " if f.issue_key else "") + team_level(f.evidence) for f in found[:cap]]
+        lines += [f"{f.severity}: {team_level(f.evidence)}" for f in found[:cap] if not f.issue_key]      # sprint-level findings
         if len(found) > cap:
             lines.append(f"{len(found) - cap} more findings not shown.")
+        attention = [[md_link(f.issue_key), titles.get(f.issue_key, "")[:50], team_level(f.evidence)] for f in found[:cap] if f.issue_key]
+        tables = [{"heading": "Needs attention", "columns": ["Item", "Title", "Problem"], "rows": attention, "widths": [2, 4, 6]}] if attention else []
         return [{"job": job, "key": f"{s.id}:{ctx.today.isoformat()}", "title": f"Daily Scrum Updates: {s.name}", "columns": ["Group", "Items", "Keys"],
-                 "row": None, "text": "\n\n".join(lines), "rows_table": rows, "widths": [2, 1, 5]}]
+                 "row": None, "text": chr(10).join(lines), "rows_table": rows, "widths": [2, 1, 5], "tables": tables,
+                 "actions": jira_action([f.issue_key for f in found if f.issue_key], "items needing attention")}]
     if job == "weekly_summary":
         year, week, _ = ctx.today.isocalendar()
-        rows = [["Sprint planning", len(ctx.planning_findings()), (ctx.sprint.name + ": failed readiness checks") if ctx.sprint else "no active sprint"],
-                ["Daily health", len(ctx.daily_findings()), "stale, blocked, WIP, burndown"],
-                ["Overdue releases", len(ctx.overdue()), "past the release date and not released"]]
+        plan = ctx.planning_findings()
+        plan_keys = sorted({f.issue_key for f in plan if f.issue_key})
+        daily_keys = [f.issue_key for f in ctx.daily_findings() if f.issue_key]
+        over = ctx.overdue()
+        rows = [["Sprint planning", len(plan), (f"{len(plan)} failed checks on " if plan_keys else "") + (keys_cell(plan_keys, 3) if plan_keys else (ctx.sprint.name if ctx.sprint else "no active sprint"))],
+                ["Daily health", len(ctx.daily_findings()), keys_cell(daily_keys, 3) or "stale, blocked, WIP, burndown"],
+                ["Overdue releases", len(over), ", ".join(version_link(ctx.project, v) for v, _ in over[:3]) + (f" +{len(over) - 3} more" if len(over) > 3 else "") if over else "none"]]
         docs = ctx.docs_status()
         if docs is None:
             rows.append(["Release documents", "?", "could not be read today"])
         for d in docs or []:
             rows.append([f"Documents {d.version}", len(d.missing), f"all {len(d.results)} present" if not d.missing else f"missing: {_names(d.missing)}"])
+        text = (f"Sprint: {ctx.sprint.name}. " if ctx.sprint else "") + "Open = items that need attention. For releases, Open is the number of required documents missing."
         return [{"job": job, "key": f"{year}-W{week:02d}", "title": "Weekly compliance summary", "columns": ["Area", "Open", "Detail"], "row": None,
-                 "text": "Open = items that need attention. For releases, Open is the number of required documents missing.", "rows_table": rows, "widths": [2, 1, 5]}]
+                 "text": text, "rows_table": rows, "widths": [2, 1, 6],
+                 "actions": jira_action(plan_keys, "items failing readiness") + (releases_action(ctx.project) if over else [])}]
     if job == "sprint_closure_watch":
         return [{"job": job, "key": f"{f.issue_key}:{f.rule}", "title": "Sprint closure watch", "columns": ["Check", "What we found", "What to do"], "widths": [2, 6, 4],
                  "row": [label(f.rule), f.evidence, f.suggestion], "text": "Sprint timing against the agreed rules."}
@@ -210,10 +251,12 @@ def build_items(job: str, ctx: Context) -> list[dict]:
     if job == "data_quality":
         if not ctx.sprint:
             return []
-        rows = sorted(checks.data_quality(ctx.issues, ctx.rules), key=lambda r: (r[1] / r[2]) if r[2] else 1)
+        detail = sorted(checks.data_quality_detail(ctx.issues, ctx.rules), key=lambda r: (r[1] / r[2]) if r[2] else 1)
         year, week, _ = ctx.today.isocalendar()
-        table = [[name, f"{have} of {total}", f"{round(100 * have / total)}%" if total else "n/a"] for name, have, total in rows]
-        return [{"job": job, "key": f"{year}-W{week:02d}", "title": f"Data quality: {ctx.sprint.name}", "columns": ["Field", "Filled", "Share"], "row": None,
+        table = [[name, f"{have} of {total}", f"{round(100 * have / total)}%" if total else "n/a", keys_cell(missing, 6) if missing else "none"]
+                 for name, have, total, missing in detail]
+        every_gap = [k for _, _, _, missing in detail for k in missing]
+        return [{"job": job, "key": f"{year}-W{week:02d}", "title": f"Data quality: {ctx.sprint.name}", "columns": ["Field", "Filled", "Share", "Missing in"], "row": None,
                  "text": "How complete the sprint's items are, field by field. Each gap here is a Definition of Ready check that fails. Lowest first.",
-                 "rows_table": table, "widths": [5, 2, 1]}]
+                 "rows_table": table, "widths": [4, 1, 1, 6], "actions": jira_action(every_gap, "items with gaps")}]
     raise ValueError(f"Job '{job}' is not built in the runner")

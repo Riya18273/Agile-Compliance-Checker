@@ -309,16 +309,16 @@ def check_sprints(active: Sprint | None, closed: list[Sprint], rules: dict, toda
 
 
 # ------------------------------------------------------------------ data quality
-def data_quality(issues: list[Issue], rules: dict) -> list[tuple[str, int, int]]:
+def data_quality_detail(issues: list[Issue], rules: dict) -> list[tuple[str, int, int, list[str]]]:
     """How complete the items are, for each field the Definition of Ready asks for: [(field, items that have it, items checked)].
     Only fields the team's rules switch on are listed. Pure counts: no judgement."""
     dor = rules["story"].get("definition_of_ready", []) or []
     work = work_items(issues, rules)
     stories = [i for i in work if i.type.lower() == "story"]
-    rows: list[tuple[str, int, int]] = []
+    rows: list = []
 
     def add(name, items, ok):
-        rows.append((name, sum(1 for i in items if ok(i)), len(items)))
+        rows.append((name, sum(1 for i in items if ok(i)), len(items), [i.key for i in items if not ok(i)]))
 
     if dor_item(dor, "persona_or_description")[0]:
         add("Description", work, lambda i: len((i.description or "").strip()) >= 20)
@@ -341,3 +341,8 @@ def data_quality(issues: list[Issue], rules: dict) -> list[tuple[str, int, int]]
         types = [t.lower() for t in cfg.get("types", ["SDT", "TCC", "TCE"])]
         add("Sub-tasks (" + ", ".join(cfg.get("types", ["SDT", "TCC", "TCE"])) + ")", stories, lambda i: all(t in [x.lower() for x in i.subtask_types] for t in types))
     return rows
+
+
+def data_quality(issues: list[Issue], rules: dict) -> list[tuple[str, int, int]]:
+    """The same counts without the keys: [(field, items that have it, items checked)]."""
+    return [(n, h, t) for n, h, t, _ in data_quality_detail(issues, rules)]

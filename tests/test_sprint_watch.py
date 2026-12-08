@@ -135,11 +135,12 @@ class RunnerItemsTest(unittest.TestCase):
         self.assertTrue(key)
 
     def test_data_quality_item_is_sorted_lowest_first_with_shares(self):
-        item = runner.build_items("data_quality", ctx())[0]
-        self.assertEqual(item["columns"], ["Field", "Filled", "Share"])
+        with mock.patch.dict("os.environ", {}, clear=True):
+            item = runner.build_items("data_quality", ctx())[0]
+        self.assertEqual(item["columns"], ["Field", "Filled", "Share", "Missing in"])
         shares = [int(r[2].rstrip("%")) for r in item["rows_table"]]
         self.assertEqual(shares, sorted(shares))
-        self.assertIn(["Fix version", "1 of 2", "50%"], item["rows_table"])
+        self.assertIn(["Fix version", "1 of 2", "50%", "AB-1"], item["rows_table"])
         self.assertTrue(item["key"].startswith("2026-W"))
 
     def test_both_jobs_are_supported_and_post_to_the_right_channels(self):

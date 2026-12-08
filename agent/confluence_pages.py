@@ -112,3 +112,28 @@ def build_bundle(out_dir: Path, space: dict, pages: list[dict]) -> Path:
         manifest["pages"].append({"title": p["title"], "file": html_name, "parent": p.get("parent"), "attachments": attachments})
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return out_dir
+
+
+def jira_search_url(base: str, keys, limit: int = 150) -> str:
+    """One Jira search that lists exactly these issues, or "" when the base is not https or no key looks like a Jira key."""
+    from urllib.parse import quote
+    base = (base or "").rstrip("/")
+    ks = [k for k in dict.fromkeys(keys) if _KEY.match(str(k or ""))][:limit]
+    if not base.startswith("https://") or not ks:
+        return ""
+    return f"{base}/issues/?jql=" + quote(f"key in ({', '.join(ks)}) ORDER BY key", safe="")
+
+
+def jira_version_url(base: str, project: str, version_id) -> str:
+    """The release page of one version, or "" when the address, the project key or the id are not safe."""
+    base = (base or "").rstrip("/")
+    if not (base.startswith("https://") and re.match(r"^[A-Z][A-Z0-9]+$", str(project or "")) and re.match(r"^[0-9]+$", str(version_id or ""))):
+        return ""
+    return f"{base}/projects/{project}/versions/{version_id}"
+
+
+def jira_releases_url(base: str, project: str) -> str:
+    base = (base or "").rstrip("/")
+    if not (base.startswith("https://") and re.match(r"^[A-Z][A-Z0-9]+$", str(project or ""))):
+        return ""
+    return f"{base}/projects/{project}?selectedItem=com.atlassian.jira.jira-projects-plugin:release-page"
