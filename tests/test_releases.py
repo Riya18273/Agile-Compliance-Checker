@@ -132,6 +132,11 @@ class JiraVersionsTest(unittest.TestCase):
             self.assertEqual(len(JiraClient().versions("PAY")), 1)
 
 
+def _example_rules():
+    from agent.rules import load_rules as _load
+    return _load("t", Path(__file__).resolve().parent.parent / "rules" / "team-rules.example.yaml")[0]
+
+
 class CliReleasesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -140,6 +145,7 @@ class CliReleasesTest(unittest.TestCase):
                   mock.patch.object(audit, "RUNS_DIR", Path(self.tmp.name) / "runs"),
                   mock.patch.object(notify, "load_state", return_value={}),
                   mock.patch.object(notify, "save_state"),
+                  mock.patch.object(cli, "load_rules", return_value=(_example_rules(), "v1", "test")),     # a named team file, not the silent fallback
                   mock.patch("builtins.print")):
             p.start()
             self.addCleanup(p.stop)

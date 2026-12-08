@@ -76,8 +76,21 @@ def _save(agent: str, team: str, rules_meta: tuple, inputs: dict, findings: list
     return rp, ap
 
 
+def team_rules(team: str, apply: bool = False):
+    """The team's rules. If there is no rules/<team>.yaml, load_rules falls back to the example file or the built-in defaults. That is fine to look at,
+    but a real run must never use another team's settings: with --apply it stops, otherwise it prints a clear warning."""
+    rules, ver, src = load_rules(team)
+    if src.endswith("team-rules.example.yaml") or src == "built-in defaults":
+        msg = (f"There is no rules/{team}.yaml, so the {'example file' if src.endswith('.yaml') else 'built-in defaults'} would be used. "
+               f"Check the team name (for example --team m5r).")
+        if apply:
+            raise SystemExit("STOPPED: " + msg + " Nothing was posted or written.")
+        print("WARNING: " + msg + chr(10))
+    return rules, ver, src
+
+
 def run_planning(a) -> None:
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     jira = JiraClient()
     cands = jira.sprints(a.board, a.sprint_state)
     if not cands:
@@ -98,7 +111,7 @@ def run_planning(a) -> None:
 
 
 def run_daily(a) -> None:
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     jira = JiraClient()
     cands = jira.sprints(a.board, "active")
     if not cands:
@@ -123,7 +136,7 @@ def run_releases(a) -> None:
     """Overdue releases: past release date and not marked released. Dry run unless --send."""
     if a.send and not notify.webhook_url():
         raise SystemExit(f"--send needs the {notify.ENV_URL} environment variable (a Teams/Slack/Power Automate webhook)")
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     today = datetime.now().date()
     findings = checks.check_releases(JiraClient().versions(a.project), rules, today)
     state = notify.load_state()
@@ -161,7 +174,7 @@ def run_docs(a) -> None:
     from . import confluence  # imported here: it needs bs4, which the other commands do not
     if a.send and not notify.webhook_url():
         raise SystemExit(f"--send needs the {notify.ENV_URL} environment variable (a Teams/Slack/Power Automate webhook)")
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     cfg = rules["release_documents"]
     today = datetime.now().date()
     meta = {"Team": a.team, "Project": a.project, "Rules": f"{src} @ {ver}", "Today": today.isoformat()}
@@ -240,7 +253,7 @@ def run_docs(a) -> None:
 
 def run_confluence_publish(a) -> None:
     """Publish a bundle of pages and attachments to an allowed Confluence space. Dry run unless --apply: a dry run makes no network call."""
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     cfg = rules.get("confluence_writes") or {}
     allowed = cfg.get("allowed_spaces") or []
     space = a.space or cfg.get("space") or ""
@@ -267,7 +280,7 @@ def run_confluence_publish(a) -> None:
 
 def run_teams_send(a) -> None:
     """Post due messages to the Teams channels from schedule.jobs. Dry run unless --apply: planning makes no network call."""
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     today = date.fromisoformat(a.date) if a.date else datetime.now().date()
     state = teams_sender.load_state()
     meta = {"Team": a.team, "Day": today.isoformat(), "Rules": f"{src} @ {ver}", "Mode": "APPLY" if a.apply else "dry run"}
@@ -300,7 +313,7 @@ def run_teams_send(a) -> None:
 
 def run_teams_status(a) -> None:
     """For every skill and channel: have messages been posted? Reads our own send records, makes no network call."""
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     state = teams_sender.load_state()
     rows = teams_sender.status_rows(rules, state)
     findings: list = []
@@ -327,7 +340,7 @@ def run_teams_status(a) -> None:
 
 def run_teams_test(a) -> None:
     """Post a harmless test card to each channel (dry run unless --apply). Counters are not touched."""
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     findings: list = []
     try:
         results = teams_sender.send_tests(rules, a.channel, a.apply, datetime.now().strftime("%d %b %Y %H:%M"))
@@ -362,7 +375,7 @@ def run_teams_test(a) -> None:
 def run_runner(a) -> None:
     """Read live Jira, build each skill's real messages and post them to their channels. Dry run unless --apply.
     --preview posts each skill's real content once, marked as a preview, ignoring the schedule and without touching the counters."""
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     now = datetime.now()
     today = date.fromisoformat(a.date) if a.date else now.date()
     wanted = [j.strip() for j in a.jobs.split(",")] if a.jobs else list(runner.SUPPORTED)
@@ -449,7 +462,7 @@ def run_runner(a) -> None:
 
 def run_heartbeat(a) -> None:
     """Check that a real run was recorded today and alert the Escalation channel if not. Dry run unless --apply."""
-    rules, ver, src = load_rules(a.team)
+    rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     today = date.fromisoformat(a.date) if a.date else datetime.now().date()
     sched = rules.get("schedule") or {}
     status, detail = heartbeat.check(heartbeat.load(), today, sched.get("working_days") or teams_sender.DAYS[:5])
