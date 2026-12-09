@@ -1,5 +1,5 @@
 """Connection and configuration check. Read-only. Prints PASS / WARN / FAIL lines, never secrets.
-  python -m agent.doctor --team <team> --board <id> [--space TPE]
+  python -m agent.doctor --team <team> --board <id> [--space KEY]
 Exit code 1 if any check FAILs."""
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="agent.doctor")
     ap.add_argument("--team", required=True)
     ap.add_argument("--board", type=int, required=True)
-    ap.add_argument("--space", default="TPE")
+    ap.add_argument("--space", help="Confluence space to check; default: release_documents.index_space from the team rules")
     a = ap.parse_args()
     loaded = env.load_env()
     rules, ver, src = load_rules(a.team)
@@ -158,7 +158,11 @@ def main() -> None:
         results += check_jira(JiraClient()._get, a.board, rules)
     if all(os.environ.get(n) for n in REQUIRED_CONF):
         from . import confluence
-        results += check_confluence(confluence._get, a.space)
+        space = a.space or (rules.get("release_documents") or {}).get("index_space")
+        if space:
+            results += check_confluence(confluence._get, space)
+        else:
+            results.append(("INFO", "Confluence space not checked: pass --space or set release_documents.index_space in the team rules"))
     results.append(("INFO", "Token scope cannot be verified here: confirm it is read-only in Atlassian account settings"))
     for status, msg in results:
         print(f"[{status}] {msg}")
