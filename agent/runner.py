@@ -116,6 +116,7 @@ class Context:
         self.state: dict = {}              # the post counters, so a job knows which items already started their ladder
         self.preview = False
         self.plan_info = None              # set by the release_plan job: the plan the page is built from
+        self.notes: list[str] = []         # facts that belong in the dry-run report but not in the card
         self.team = ""                    # the team name, for the dismiss command shown in a reminder
         self.dismissed = None              # the dismissed reminders (replaceable in tests)
         self.mom_source = None             # a function returning the meeting pages (replaceable in tests)
@@ -445,13 +446,11 @@ def retro_items(ctx: Context) -> list[dict]:
     newest = max(((d, p) for d, p in retros if d), key=lambda dp: dp[0], default=None)
     due = s.complete.date() + timedelta(days=deadline)
     seen = f"The newest retro page found is '{newest[1]['title'][:50]}' of {newest[0].isoformat()}." if newest else "No retro page was found in the minutes."
-    text = (f"Sprint '{s.name}' was completed on {s.complete.date().isoformat()}. No retro page dated {first.isoformat()} to {last.isoformat()} was found in the minutes of "
-            f"meeting. {seen} Add the retro notes to the Retro folder in Confluence by {due.isoformat()}: that clears this reminder. To dismiss it instead, run: "
-            + dismiss.command(ctx.team, key))
+    ctx.notes.append(f"retro pending {s.name}: no retro page dated {first.isoformat()} to {last.isoformat()}. {seen} To dismiss: {dismiss.command(ctx.team, key)}")
     base = os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/")
     url = f"{base}/pages/viewpage.action?pageId={mcfg['root_id']}" if base.startswith("https://") and mcfg.get("root_type", "page") == "page" else ""
     return [{"job": "retro_pending", "key": str(s.id), "title": f"Retro is pending: {s.name}", "columns": ["Sprint", "Completed", "Retro due by", "Status"], "widths": [4, 3, 3, 3],
-             "row": [s.name, s.complete.date().isoformat(), due.isoformat(), "Retro is pending"], "text": text,
+             "row": [f"{s.name} (id {s.id})", s.complete.date().isoformat(), "!!" + due.isoformat(), "!!Retro is pending"], "text": "",
              "actions": [{"title": "Open the minutes of meeting", "url": url}] if url else []}]
 
 

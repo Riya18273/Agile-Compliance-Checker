@@ -50,9 +50,9 @@ python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs retro_
 Code: `retro_items` in `agent/runner.py`, `agent/dismiss.py`. Rules: `retro.evidence_required` (switches it on), `retro.overdue_days_after_sprint_end` (8) and `retro.search_from_days_before_end` (3), plus the `mom_tracker` block for where the minutes are.
 1. **Find the sprint** completed within the last 8 days (Jira, read-only).
 2. **Look for its retro** in the Retro folder of the minutes: a page whose meeting date is from 3 days before the sprint's end to 8 days after its completion. The meeting date is the date at the start of the title, else the date in the notes, else the last edit. The folder's landing page (the one with an "Add Retrospective" button) is not a retro.
-3. **No retro found:** post "Retro is pending" to the Daily channel, once on each working day until the deadline. The message gives the sprint, the completion date, the deadline and the dates searched, and it names the newest retro page found.
+3. **No retro found:** post "Retro is pending" to the Daily channel, once on each working day until the deadline. The card is a table only: sprint (with its id), completion date, the date the retro is due by and the status, the last two highlighted in red. The dates searched and the newest retro page found go to the run report, not the card.
 4. **A retro page appears:** the reminder stops by itself.
-5. **Dismiss it** when the retro was held in another way (or is not needed). A Teams webhook is one-way and cannot carry a button that talks back, so the message prints the exact command:
+5. **Dismiss it** when the retro was held in another way (or is not needed). A Teams webhook is one-way and cannot carry a button that talks back, so a dismissal is a command. The number in the Sprint cell (`id 5`) is the sprint id, and the run report prints the full command:
 ```
 python -m agent.cli dismiss --team <team> --key retro_pending:<sprint id> --reason "<why>"
 python -m agent.cli dismiss --team <team> --list

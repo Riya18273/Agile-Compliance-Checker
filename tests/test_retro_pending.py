@@ -47,17 +47,22 @@ class RetroTest(unittest.TestCase):
         self.assertEqual(len(items), 1)
         it = items[0]
         self.assertEqual((it["key"], it["title"]), ("5", "Retro is pending: S5"))
-        self.assertEqual(it["row"], ["S5", "2026-12-09", "2026-12-17", "Retro is pending"])
-        self.assertIn("dated 2026-12-06 to 2026-12-17", it["text"])                       # three days before the sprint end, to the deadline of 8 days
-        self.assertIn("Retro old", it["text"])
-        self.assertIn("python -m agent.cli dismiss --team m5r --key retro_pending:5", it["text"])
+        self.assertEqual(it["row"], ["S5 (id 5)", "2026-12-09", "!!2026-12-17", "!!Retro is pending"])         # the id is the dismiss key; '!!' marks the highlighted cells
+        self.assertEqual(it["text"], "")                                                                             # the card is the table only
+        c = ctx([retro_page("Retro old", "2026-10-01")])
+        runner.build_items("retro_pending", c)
+        self.assertIn("dated 2026-12-06 to 2026-12-17", c.notes[0])                                                  # three days before the sprint end, to the deadline of 8 days
+        self.assertIn("Retro old", c.notes[0])
+        self.assertIn("python -m agent.cli dismiss --team m5r --key retro_pending:5", c.notes[0])
 
     def test_a_retro_page_in_the_window_clears_it_and_one_outside_does_not(self):
         self.assertEqual(runner.build_items("retro_pending", ctx([retro_page("Retro S5", "2026-12-08")])), [])        # before the end, inside the 3 days
         self.assertEqual(runner.build_items("retro_pending", ctx([retro_page("Retro S5", "2026-12-15")])), [])        # after the completion
         self.assertEqual(len(runner.build_items("retro_pending", ctx([retro_page("Retro S4", "2026-12-04")]))), 1)    # belongs to the sprint before
         self.assertEqual(len(runner.build_items("retro_pending", ctx([]))), 1)
-        self.assertIn("No retro page was found", runner.build_items("retro_pending", ctx([]))[0]["text"])
+        c = ctx([])
+        runner.build_items("retro_pending", c)
+        self.assertIn("No retro page was found", c.notes[0])
 
     def test_the_folders_landing_page_with_an_add_button_is_not_a_retro(self):
         landing = {"id": "9", "title": "Retrospectives", "category": "Retro", "when": date(2026, 12, 9),
@@ -142,3 +147,11 @@ class DismissTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HighlightTest(unittest.TestCase):
+    def test_a_cell_starting_with_the_marker_is_highlighted_and_the_marker_is_not_shown(self):
+        from agent import teams_card
+        plain, hot = teams_card._cell("ok"), teams_card._cell("!!Retro is pending")
+        self.assertNotIn("color", plain["items"][0])
+        self.assertEqual((hot["items"][0]["text"], hot["items"][0]["color"], hot["items"][0]["weight"]), ("Retro is pending", "Attention", "Bolder"))

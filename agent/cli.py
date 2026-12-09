@@ -417,6 +417,8 @@ def run_runner(a) -> None:
     for problem in ctx.problems:     # a part of a message could not be read: say so, never stay silent
         failures.append(("weekly_summary (" + problem.split(":")[0] + ")", "ReadError"))
         findings.append(checks.Finding("runner_part", "warn", None, problem, "Run python -m agent.doctor to check Confluence access"))
+    for note in ctx.notes:           # facts for the report that are not in the card (for example how to dismiss a reminder)
+        findings.append(checks.Finding("runner_note", "info", None, note, ""))
     state = teams_sender.load_state() if not a.preview else {}
     lines: list = []
     posts: list = []

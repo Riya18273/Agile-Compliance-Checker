@@ -18,7 +18,11 @@ def _short(d: date) -> str:
 
 
 def _cell(text, **kw) -> dict:
-    return {"type": "TableCell", "items": [{"type": "TextBlock", "text": str(text), "wrap": True, **kw}]}
+    """A table cell. A value that starts with '!!' is highlighted (bold, in the attention colour): the marker is not shown."""
+    text = str(text)
+    if text.startswith("!!"):
+        text, kw = text[2:], {"color": "Attention", "weight": "Bolder", **kw}
+    return {"type": "TableCell", "items": [{"type": "TextBlock", "text": text, "wrap": True, **kw}]}
 
 
 def _table(header: list[str], rows: list[list], widths: list[int], colors: dict | None = None) -> dict:
