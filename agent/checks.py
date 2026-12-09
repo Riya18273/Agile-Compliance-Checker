@@ -501,43 +501,59 @@ def check_carry_over(sprint: Sprint | None, issues: list[Issue], previous: list[
 
 
 # ------------------------------------------------------------------ worklog against capacity
-def worklog_hours(sprint: Sprint, issues: list[Issue]) -> tuple[float, bool]:
-    """Team total: the hours logged on the sprint's items on days inside the sprint (start day to end day), and whether every work log was read.
-    Jira returns at most 20 work logs per issue, so an issue with more is reported as incomplete. Epics are skipped; sub-tasks and defects are included."""
-    first, last = sprint.start.date(), sprint.end.date()
-    seconds, complete = 0, True
+def rolled_up_seconds(issues: list[Issue]) -> dict[str, int]:
+    """Time spent (Jira's `timespent`) rolled up from child to parent: each story, task or epic gets its own time plus its sub-tasks' time. Most of the work is
+    logged on sub-tasks (SDT, TCC, TCE, defects), so a story's total is its sub-tasks'. A sub-task is never counted twice: it is in its parent's total, and only a
+    sub-task whose parent is not among the issues is a total of its own. Jira's own aggregate on the parent is used when it covers sub-tasks that are not in the list."""
+    keys = {i.key for i in issues}
+    children: dict[str, int] = {}
     for i in issues:
-        if i.type.lower() == "epic":
+        if i.parent and i.parent in keys:
+            children[i.parent] = children.get(i.parent, 0) + (i.time_spent_seconds or 0)
+    out: dict[str, int] = {}
+    for i in issues:
+        if i.parent and i.parent in keys:
             continue
-        seconds += sum(w["seconds"] for w in i.worklogs if w.get("started") and first <= w["started"].date() <= last)
-        if i.worklog_total > len(i.worklogs):
-            complete = False
-    return seconds / 3600, complete
+        own = (i.time_spent_seconds or 0) + children.get(i.key, 0)
+        out[i.key] = max(own, i.aggregate_time_spent_seconds or 0)
+    return out
+
+
+def time_spent_hours(issues: list[Issue]) -> float:
+    """Team total: all the time spent on the sprint's items, sub-tasks rolled up into their stories and counted once."""
+    return sum(rolled_up_seconds(issues).values()) / 3600
+
+
+def time_by_epic(issues: list[Issue]) -> list[tuple[str, float]]:
+    """The same total split by epic (the parent of a story), the largest first. Items with no epic are grouped as '' and listed last."""
+    rolled, by_key = rolled_up_seconds(issues), {i.key: i for i in issues}
+    hours: dict[str, float] = {}
+    for key, sec in rolled.items():
+        e = "" if by_key[key].parent else (by_key[key].epic or "")   # an orphan sub-task has no epic of its own
+        hours[e] = hours.get(e, 0) + sec / 3600
+    return sorted(((e, h) for e, h in hours.items() if h), key=lambda kv: (kv[0] == "", -kv[1]))
 
 
 def check_worklog_capacity(sprint: Sprint | None, issues: list[Issue], rules: dict, today: date) -> list[Finding]:
-    """Time logged in a completed sprint against the team's capacity in hours. Rule: planning.worklog_vs_capacity (capacity_hours, below_capacity,
-    over_capacity_warn_pct). A team total, never per person. With no capacity_hours the total is reported and there is no verdict."""
+    """Time spent on a completed sprint's items (Jira's timespent, rolled up from sub-tasks to stories) against the team's capacity in hours.
+    Rule: planning.worklog_vs_capacity (capacity_hours, below_capacity, over_capacity_warn_pct). A team total, never per person. It counts ALL the time on
+    the items, including time logged before the sprint on an item that was carried over. With no capacity_hours the total is reported and there is no verdict."""
     cfg = (rules.get("planning") or {}).get("worklog_vs_capacity")
     if not cfg or not sprint or not sprint.start or not sprint.end:
         return []
-    hours, complete = worklog_hours(sprint, issues)
+    hours = time_spent_hours(issues)
     cap = cfg.get("capacity_hours")
     name = sprint.name
     if not cap:
-        out = [Finding("worklog_capacity_unset", "info", None, f"{hours:.0f} h were logged in sprint '{name}'. No capacity_hours is set, so there is no verdict",
+        out = [Finding("worklog_capacity_unset", "info", None, f"{hours:.0f} h were spent in sprint '{name}'. No capacity_hours is set, so there is no verdict",
                        "Set planning.worklog_vs_capacity.capacity_hours")]
     elif hours < cap:
-        if not complete:
-            out = [Finding("worklog_incomplete", "info", None, f"{hours:.0f} h read against a capacity of {cap:g} h in sprint '{name}', but some issues have more work logs than Jira returns, "
-                           "so the total may be too low", "Check the time logged by hand")]
-        else:
-            sev = {"critical": "fail", "fail": "fail", "warn": "warn"}.get(str(cfg.get("below_capacity", "warn")).lower(), "info")
-            out = [Finding("worklog_under_capacity", sev, None, f"{hours:.0f} h were logged in sprint '{name}', {cap - hours:.0f} h under the capacity of {cap:g} h ({100 * hours / cap:.0f}%)",
-                           "Ask the team to log the time that was spent")]
+        sev = {"critical": "fail", "fail": "fail", "warn": "warn"}.get(str(cfg.get("below_capacity", "warn")).lower(), "info")
+        out = [Finding("worklog_under_capacity", sev, None, f"{hours:.0f} h were spent in sprint '{name}', {cap - hours:.0f} h under the capacity of {cap:g} h ({100 * hours / cap:.0f}%)",
+                       "Ask the team to log the time that was spent")]
     elif hours > cap * (1 + cfg.get("over_capacity_warn_pct", 25) / 100):
-        out = [Finding("worklog_over_capacity", "warn", None, f"{hours:.0f} h were logged in sprint '{name}', {hours - cap:.0f} h over the capacity of {cap:g} h "
+        out = [Finding("worklog_over_capacity", "warn", None, f"{hours:.0f} h were spent in sprint '{name}', {hours - cap:.0f} h over the capacity of {cap:g} h "
                        f"({100 * hours / cap:.0f}%, limit {100 + cfg.get('over_capacity_warn_pct', 25)}%)", "Check the capacity figure and whether time was logged on the right sprint")]
     else:
-        out = [Finding("worklog_within_capacity", "info", None, f"{hours:.0f} h were logged in sprint '{name}', within the capacity of {cap:g} h", "")]
+        out = [Finding("worklog_within_capacity", "info", None, f"{hours:.0f} h were spent in sprint '{name}', within the capacity of {cap:g} h", "")]
     return [_waive(f, rules, today) for f in out]

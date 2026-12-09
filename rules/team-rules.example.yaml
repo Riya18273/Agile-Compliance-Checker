@@ -42,7 +42,7 @@ planning:                    # extra sprint-planning and sprint-end rules (from 
     days_before_end: 2          # how many days before the sprint ends it starts to warn
     severity: warn
     issue_types: [Defect]
-  worklog_vs_capacity:       # built 9 Dec: checked once, when the sprint is completed. A team total, never per person
+  worklog_vs_capacity:       # built 9 Dec: checked once, when the sprint is completed. Time spent (Jira timespent) with sub-task time rolled up into its story, counted once. A team total, never per person
     capacity_hours:          # TODO: the team's capacity in hours for one sprint. While it is empty the message shows the hours logged and gives no verdict
     below_capacity: critical # total time logged under capacity
     over_capacity_warn_pct: 25   # read as: logged time exceeds capacity by more than 25%

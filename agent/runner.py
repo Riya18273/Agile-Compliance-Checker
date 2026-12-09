@@ -29,7 +29,7 @@ LABELS = {
     "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
     "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started", "added_after_start_counts": "Added after the sprint started (counts)",
     "carried_over_too_long": "Carried over too many sprints", "worklog_under_capacity": "Time logged under capacity", "worklog_over_capacity": "Time logged over capacity",
-    "worklog_within_capacity": "Time logged within capacity", "worklog_capacity_unset": "Capacity not set", "worklog_incomplete": "Time logged, may be incomplete",
+    "worklog_within_capacity": "Time logged within capacity", "worklog_capacity_unset": "Capacity not set", 
 }
 
 
@@ -306,11 +306,15 @@ def worklog_items(ctx: Context) -> list[dict]:
     if not found:
         return []
     f = found[0]
-    hours, _ = checks.worklog_hours(s, issues)
+    hours = checks.time_spent_hours(issues)
     cap = ctx.rules["planning"]["worklog_vs_capacity"].get("capacity_hours")
-    rows = [["Time logged in the sprint", f"{hours:.0f} h"], ["Agreed capacity", f"{cap:g} h" if cap else "not set"], ["Result", label(f.rule)]]
+    rows = [["Time spent on the sprint's items", f"{hours:.0f} h"], ["Agreed capacity", f"{cap:g} h" if cap else "not set"], ["Result", label(f.rule)]]
+    by_epic = checks.time_by_epic(issues)
+    tables = [{"heading": "Time spent by epic", "columns": ["Epic", "Hours"], "widths": [3, 1],
+               "rows": [[md_link(e) if e else "No epic", f"{h:.0f} h"] for e, h in by_epic[:8]] + ([["Other epics", f"{sum(h for _, h in by_epic[8:]):.0f} h"]] if len(by_epic) > 8 else [])}] if by_epic else []
     return [{"job": "worklog_vs_capacity", "key": f"{s.id}:worklog", "title": f"Time logged against capacity: {s.name}", "columns": ["What", "Value"], "row": None,
-             "text": f.evidence + (". " + f.suggestion if f.suggestion else "") + ". Team total only.", "rows_table": rows, "widths": [4, 2]}]
+             "text": f.evidence + (". " + f.suggestion if f.suggestion else "") + ". Time on sub-tasks is counted once, under its story. Team total only.",
+             "rows_table": rows, "widths": [4, 2], "tables": tables}]
 
 
 def build_items(job: str, ctx: Context) -> list[dict]:

@@ -33,6 +33,8 @@ class Issue:
     worklog_total: int = 0  # how many work logs the issue really has (may exceed len(worklogs))
     first_sprint_tagged_at: datetime | None = None  # first time the issue was added to any sprint, from the history
     subtask_types: list[str] = field(default_factory=list)  # issue type names of its sub-tasks, e.g. SDT, TCC, TCE
+    parent: str | None = None  # the key of the parent story when this issue is a sub-task
+    aggregate_time_spent_seconds: int | None = None  # Jira's own total: this issue's time plus all its sub-tasks
     created: datetime | None = None  # when the issue was created: stands in for the sprint tagging date when the history has none (created inside the sprint)
 
 
@@ -119,6 +121,7 @@ def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
         components=[c.get("name", "") for c in f.get("components") or []],
         time_spent_seconds=f.get("timespent"), worklogs=worklogs, worklog_total=wl.get("total", len(worklogs)),
         first_sprint_tagged_at=first_sprint_tagging(raw), created=parse_dt(f.get("created")),
+        parent=(f.get("parent") or {}).get("key") if f["issuetype"].get("subtask") else None, aggregate_time_spent_seconds=f.get("aggregatetimespent"),
         subtask_types=[((s.get("fields") or {}).get("issuetype") or {}).get("name", "") for s in f.get("subtasks") or []],
     )
 
@@ -167,7 +170,7 @@ class JiraClient:
 
     def sprint_issues(self, sprint_id: int, jira_cfg: dict) -> list[Issue]:
         fields = ["summary", "issuetype", "status", "assignee", "description", "labels", "updated", "issuelinks",
-                  "parent", "fixVersions", "components", "timespent", "worklog", "subtasks", "created", jira_cfg["story_points_field"]]
+                  "parent", "fixVersions", "components", "timespent", "worklog", "subtasks", "created", "aggregatetimespent", jira_cfg["story_points_field"]]
         for extra in (jira_cfg.get("acceptance_criteria_field"), jira_cfg.get("epic_link_field"),
                       jira_cfg.get("flagged_field")):
             if extra:
