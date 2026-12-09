@@ -450,7 +450,7 @@ def retro_items(ctx: Context) -> list[dict]:
             + dismiss.command(ctx.team, key))
     base = os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/")
     url = f"{base}/pages/viewpage.action?pageId={mcfg['root_id']}" if base.startswith("https://") and mcfg.get("root_type", "page") == "page" else ""
-    return [{"job": "retro_pending", "key": str(s.id), "title": f"Retro is pending: {s.name}", "columns": ["Sprint", "Completed", "Retro due by", "Status"], "widths": [4, 2, 2, 3],
+    return [{"job": "retro_pending", "key": str(s.id), "title": f"Retro is pending: {s.name}", "columns": ["Sprint", "Completed", "Retro due by", "Status"], "widths": [4, 3, 3, 3],
              "row": [s.name, s.complete.date().isoformat(), due.isoformat(), "Retro is pending"], "text": text,
              "actions": [{"title": "Open the minutes of meeting", "url": url}] if url else []}]
 
