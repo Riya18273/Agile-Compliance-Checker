@@ -11,11 +11,13 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
 # What a rule id means to a person who reads the card.
+NOT_MENTIONED = "Not mentioned"
+
 LABELS = {
     "sprint_goal": "Sprint goal", "capacity": "Committed points above the team's capacity",
     "dor_description": "Description", "dor_acceptance_criteria": "Acceptance criteria (at least 2)", "dor_estimate": "Story points",
@@ -114,6 +116,8 @@ class Context:
         self.state: dict = {}              # the post counters, so a job knows which items already started their ladder
         self.preview = False
         self.plan_info = None              # set by the release_plan job: the plan the page is built from
+        self.mom_source = None             # a function returning the meeting pages (replaceable in tests)
+        self.user_name = None              # a function from an account id to a display name (replaceable in tests)
         self._sprint = False
         self._issues = None
         self._velocity = False
@@ -358,6 +362,50 @@ def metrics_items(ctx: Context) -> list[dict]:
              "actions": jira_action(aging, "ageing items") if aging else []}]
 
 
+def mom_items(ctx: Context) -> list[dict]:
+    """One weekly reminder with the open action items of the minutes of meeting (refinement, show and tell, retro). Rules: mom_tracker.*. The owner and the due
+    date are shown when the notes mention them and as 'Not mentioned' otherwise. Items are listed as written in the notes; nobody is counted or ranked."""
+    from . import confluence, mom_tracker
+    cfg = ctx.rules.get("mom_tracker") or {}
+    if not cfg.get("root_id"):
+        if cfg:
+            ctx.problems.append("MOM action items: mom_tracker.root_id is not set")
+        return []
+    try:
+        pages = (ctx.mom_source or (lambda: mom_tracker.load_pages(cfg, ctx.today, ctx.preview)))()
+    except Exception as e:  # noqa: BLE001
+        ctx.problems.append("MOM action items: " + safe_error(e))
+        return []
+    rows = mom_tracker.rows_for(pages, ctx.today, cfg, ctx.user_name or confluence.user_display_name, ctx.preview)
+    if not rows:
+        return []
+    cap = cfg.get("max_rows_per_category", 8)
+    names = list(dict.fromkeys(r["category"] for r in rows))
+    base = os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/")
+
+    def meeting(r):
+        title = re.sub(r"[\[\]]", "", r["meeting"])[:40]
+        return f"[{title}]({base}/pages/viewpage.action?pageId={r['meeting_id']})" if base.startswith("https://") else title
+
+    summary, tables = [], []
+    for cat in names:
+        mine = [r for r in rows if r["category"] == cat]
+        summary.append([cat, len(mine), sum(1 for r in mine if r["overdue"])])
+        shown = [[r["text"][:90], meeting(r), r["owner"], (r["due"].isoformat() + (" (overdue)" if r["overdue"] else "")) if r["due"] else NOT_MENTIONED] for r in mine[:cap]]
+        if len(mine) > cap:
+            shown.append([f"+{len(mine) - cap} more in the notes", "", "", ""])
+        tables.append({"heading": cat, "columns": ["Action", "Meeting", "Owner", "Due"], "rows": shown, "widths": [6, 3, 2, 2]})
+    year, week, _ = ctx.today.isocalendar()
+    root = cfg["root_id"]
+    url = f"{base}/pages/viewpage.action?pageId={root}" if base.startswith("https://") and cfg.get("root_type", "page") == "page" else ""
+    plain = sum(1 for r in rows if r["kind"] == "list")
+    text = (f"{len(rows)} open action item(s) from the minutes of meeting, {sum(1 for r in rows if r['overdue'])} overdue. Owner and due date are shown when the notes "
+            f"mention them, otherwise '{NOT_MENTIONED}'." + (f" {plain} item(s) are plain bullets with no tick box: they stay listed until the meeting is {cfg.get('lookback_days', 90)} days old." if plain else "")
+            + " Tick the task in Confluence when it is done.")
+    return [{"job": "mom_action_tracker", "key": f"{year}-W{week:02d}", "title": "MOM action items", "columns": ["Meeting type", "Open", "Overdue"], "row": None, "text": text,
+             "rows_table": summary, "widths": [4, 1, 1], "tables": tables, "actions": [{"title": "Open the minutes of meeting", "url": url}] if url else []}]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -373,6 +421,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return worklog_items(ctx)
     if job == "sprint_metrics":
         return metrics_items(ctx)
+    if job == "mom_action_tracker":
+        return mom_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []

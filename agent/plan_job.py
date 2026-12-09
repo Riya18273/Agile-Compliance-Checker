@@ -99,7 +99,7 @@ def summary(info: dict) -> str:
 def notice_item(info: dict) -> dict:
     from .runner import jira_action
     return {"job": "release_plan", "key": info["plan"]["name"], "title": f"Release plan {info['plan']['name']}, proposal",
-            "columns": ["Sprint", "From", "To", "Planned", "Capacity"], "row": None, "rows_table": sprint_rows(info), "widths": [1, 2, 2, 1, 1], "text": summary(info),
+            "columns": ["Sprint", "From", "To", "Planned", "Capacity"], "row": None, "rows_table": sprint_rows(info), "widths": [1, 2, 2, 2, 2], "text": summary(info),
             "actions": jira_action([s.id for s in info["plan"]["selected"]], "stories in the plan") + jira_action([s.id for s in info["candidates"]], "stories that would fit once ready")}
 
 

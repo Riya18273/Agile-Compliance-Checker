@@ -57,6 +57,19 @@ def descendants(root_id: str, root_type: str = "folder", depth: int = 3) -> list
         cursor = nxt.split("cursor=")[1].split("&")[0]
 
 
+_NAMES: dict[str, str | None] = {}
+
+
+def user_display_name(account_id: str) -> str | None:
+    """The display name of an Atlassian account (read only, remembered for the run). None when it cannot be read: the caller shows 'Not mentioned'."""
+    if account_id not in _NAMES:
+        try:
+            _NAMES[account_id] = (_get("/rest/api/user", {"accountId": account_id}, attempts=2).get("displayName") or None)
+        except Exception:  # noqa: BLE001
+            _NAMES[account_id] = None
+    return _NAMES[account_id]
+
+
 def page_text_length(page_id: str) -> int:
     """Length of a page's text, to tell an empty page from a real one."""
     page = _get(f"/rest/api/content/{page_id}", {"expand": "body.storage"})

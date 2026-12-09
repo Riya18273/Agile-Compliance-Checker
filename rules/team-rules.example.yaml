@@ -163,6 +163,9 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    mom_action_tracker:      # built 9 Dec: one weekly reminder with the open action items from the minutes of meeting
+      channel: weekly
+      every_days: 7
     sprint_metrics:          # built 9 Dec: one scorecard when a sprint has been completed, once per sprint, to the Weekly channel
       channel: weekly
       max_posts: 1
@@ -221,6 +224,15 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
       notify: {channel: release, times: 1}
       backlog_limit: 300         # how many ranked, estimated stories are read for the plan
       po_approval_first: false   # per your answer: plan page, then one notification to the Release team. The plan stays a proposal
+mom_tracker:                 # built 9 Dec: the open action items in the minutes of meeting, as a weekly reminder (agent/mom_tracker.py). Reads only
+  root_id:                   # the Confluence "Minutes of Meeting" page (or folder) whose sub-folders hold the meeting notes
+  root_type: page            # page or folder
+  categories:                # a sub-folder belongs to a category when its title contains one of these words
+    Refinement: [Grooming, Refinement]
+    Show and Tell: [Show N Tell, Show and Tell, Sprint Review]
+    Retro: [Retrospective, Retro]
+  lookback_days: 90          # meetings older than this are not listed (a plain bullet has no tick box, so this is when it drops off)
+  max_rows_per_category: 8   # rows listed in the card; the rest are counted
 confluence_writes:           # built: agent/confluence_writer.py, python -m agent.cli confluence-publish (dry run unless --apply)
   space: TCOM               # test space TCOM, confirmed by the team. Never the production space M5R
   refresh_pages: [Overdue releases, "Release plan *"]   # the only pages the refresh may update, as a new version each
