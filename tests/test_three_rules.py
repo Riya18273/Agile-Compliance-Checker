@@ -15,11 +15,11 @@ NOW = datetime(2026, 12, 9, 12, 0)
 START = datetime(2026, 12, 9)
 
 
-def issue(key, typ="Story", cat="new", tagged=None, with_ac=False):
+def issue(key, typ="Story", cat="new", tagged=None, with_ac=False, created=None):
     ac = "Given a\nGiven b" if with_ac else ""
     return Issue(key=key, summary=f"Title of {key}", type=typ, status="x", status_category=cat, points=3, assignee="A", description="x" * 40, ac_text=ac,
                  updated=NOW, status_changed=NOW, flagged=False, labels=[], epic="E-1", fix_versions=["1"], components=["c"],
-                 subtask_types=["SDT", "TCC", "TCE"], first_sprint_tagged_at=tagged)
+                 subtask_types=["SDT", "TCC", "TCE"], first_sprint_tagged_at=tagged, created=created)
 
 
 def sprint(sid=9, start=START):
@@ -27,17 +27,34 @@ def sprint(sid=9, start=START):
 
 
 class ScopeAddedTest(unittest.TestCase):
-    def test_only_items_first_tagged_after_the_start_day_are_flagged(self):
+    def test_a_new_story_is_flagged_and_defects_are_only_counted(self):
         issues = [issue("A-1", tagged=datetime(2026, 12, 9, 15)),        # start day: planned scope
-                  issue("A-2", tagged=datetime(2026, 12, 11, 9)),        # two days later
+                  issue("A-2", tagged=datetime(2026, 12, 11, 9)),        # a new story two days later: flagged
                   issue("A-3", tagged=datetime(2026, 11, 20)),           # carried over: first tagged long ago
-                  issue("A-4", tagged=None),                             # history has no date: cannot be known
-                  issue("A-5", typ="Defect", tagged=datetime(2026, 12, 12)),   # defects are excepted
-                  issue("A-6", typ="Epic", tagged=datetime(2026, 12, 12))]     # epics are not work items
-        f = checks.check_scope_added(sprint(), issues, RULES, date(2026, 12, 12))
-        self.assertEqual([x.issue_key for x in f], ["A-2"])
-        self.assertEqual(f[0].severity, "warn")
-        self.assertIn("2 day(s) after it started", f[0].evidence)
+                  issue("A-4"),                                          # no history and no creation date: cannot be known
+                  issue("A-5", typ="Defect", tagged=datetime(2026, 12, 12)),   # defects are found in QA: counted
+                  issue("A-7", typ="Defect", created=datetime(2026, 12, 13)),  # no sprint history: the creation date is used
+                  issue("A-8", typ="SDT", created=datetime(2026, 12, 13)),     # a sub-task added later: counted
+                  issue("A-6", typ="Epic", tagged=datetime(2026, 12, 12))]     # epics are ignored
+        f = checks.check_scope_added(sprint(), issues, RULES, date(2026, 12, 14))
+        flagged = [x for x in f if x.issue_key]
+        self.assertEqual([x.issue_key for x in flagged], ["A-2"])
+        self.assertEqual(flagged[0].severity, "warn")
+        self.assertIn("New story A-2", flagged[0].evidence)
+        self.assertIn("2 day(s) after it started", flagged[0].evidence)
+        counts = [x for x in f if not x.issue_key]
+        self.assertEqual(len(counts), 1)
+        self.assertEqual(counts[0].rule, "added_after_start_counts")
+        self.assertEqual(counts[0].severity, "info")
+        self.assertIn("2 x Defect", counts[0].evidence)
+        self.assertIn("1 x SDT", counts[0].evidence)
+
+    def test_a_new_story_with_only_a_creation_date_is_flagged(self):
+        f = checks.check_scope_added(sprint(), [issue("A-9", created=datetime(2026, 12, 15))], RULES, date(2026, 12, 15))
+        self.assertEqual([x.issue_key for x in f], ["A-9"])
+
+    def test_no_count_line_when_nothing_was_added(self):
+        self.assertEqual(checks.check_scope_added(sprint(), [issue("A-1", tagged=datetime(2026, 11, 20))], RULES, TODAY), [])
 
     def test_grace_days_and_missing_rule_and_missing_sprint(self):
         rules = copy.deepcopy(RULES)

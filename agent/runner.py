@@ -27,7 +27,7 @@ LABELS = {
     "sprint_overdue": "Sprint still active after its end date", "sprint_length": "Sprint length", "sprint_closed_late": "Sprint completed late",
     "sprint_closed_early": "Sprint completed early", "duplicate_title": "Duplicate title", "patch_before_base": "Patch dated before its base release",
     "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
-    "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started",
+    "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started", "added_after_start_counts": "Added after the sprint started (counts)",
     "carried_over_too_long": "Carried over too many sprints",
 }
 

@@ -37,7 +37,7 @@ planning:                    # extra sprint-planning and sprint-end rules (from 
   scope_added_after_start:   # built 9 Dec: an item added after the sprint started, checked with the daily message
     grace_days: 0              # an item added on the start day itself is planned scope
     severity: warn
-    except_issue_types: [Defect]   # defects are sub-tasks of a story
+    count_only_types: [Defect]   # defects are found in QA after the start: counted in one line, never flagged one by one. A new story or task is flagged
   open_defects_at_sprint_end:   # built 8 Dec: checked with the daily message in the last days of a sprint, and after it
     days_before_end: 2          # how many days before the sprint ends it starts to warn
     severity: warn

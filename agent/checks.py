@@ -445,24 +445,36 @@ def check_version_dates(versions: list[Version], rules: dict, today: date) -> li
 
 # ------------------------------------------------------------------ scope added after the start, carry-over
 def check_scope_added(sprint: Sprint | None, issues: list[Issue], rules: dict, today: date) -> list[Finding]:
-    """Items added to the sprint after it started. Rule: planning.scope_added_after_start (severity, except_issue_types, grace_days).
-    The date is when the item was FIRST added to any sprint (from its history), so an item carried over from an earlier sprint is never counted as new scope.
-    An item whose history has no such date is skipped: it cannot be known."""
+    """Items added to the sprint after it started. Rule: planning.scope_added_after_start (severity, count_only_types, grace_days).
+    A new story or task is HIGHLIGHTED, one finding per item. Defects (and other types in count_only_types) are expected after the start, because QA finds them,
+    so they are only COUNTED: one sprint-level finding gives how many were added, by type. Sub-tasks are counted the same way.
+    The date is when the item was first added to any sprint (from its history), or its creation date when the history has none, so an item carried over
+    from an earlier sprint is never counted as new. An item with neither date is skipped: it cannot be known."""
     cfg = (rules.get("planning") or {}).get("scope_added_after_start")
     if not cfg or not sprint or not sprint.start:
         return []
-    skip = {t.lower() for t in cfg.get("except_issue_types", [])}
+    count_only = {t.lower() for t in cfg.get("count_only_types", [])} | {t.lower() for t in rules["jira"].get("defect_issue_types", [])}
     grace = cfg.get("grace_days", 0)
-    out = []
-    for i in work_items(issues, rules):
-        t = i.first_sprint_tagged_at
-        if i.type.lower() in skip or t is None:
+    work = {i.key for i in work_items(issues, rules)}
+    out: list[Finding] = []
+    counts: dict[str, list[str]] = {}
+    for i in issues:
+        t = i.first_sprint_tagged_at or i.created
+        if t is None or i.type.lower() == "epic":
             continue
         late = (t.date() - sprint.start.date()).days
-        if late > grace:
+        if late <= grace:
+            continue
+        if i.key in work and i.type.lower() not in count_only:
             out.append(Finding("scope_added_after_start", cfg.get("severity", "warn"), i.key,
-                               f"{i.key} was added to the sprint on {t.date().isoformat()}, {late} day(s) after it started on {sprint.start.date().isoformat()}",
+                               f"New {i.type.lower()} {i.key} was added to the sprint on {t.date().isoformat()}, {late} day(s) after it started on {sprint.start.date().isoformat()}",
                                "Agree it with the team and the Product Owner, or move it out of the sprint"))
+        else:
+            counts.setdefault(i.type, []).append(i.key)
+    if counts:
+        parts = ", ".join(f"{len(k)} x {t}" for t, k in sorted(counts.items(), key=lambda kv: -len(kv[1])))
+        out.append(Finding("added_after_start_counts", "info", None, f"Added after the sprint started and not planned scope: {parts}",
+                           "Expected for defects found in QA; check the number is in line with the sprint"))
     return [_waive(f, rules, today) for f in out]
 
 

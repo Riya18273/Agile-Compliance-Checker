@@ -23,7 +23,7 @@ class RulebookYamlTest(unittest.TestCase):
 
     def test_example_values(self):
         r, _, _ = load_rules("x", EXAMPLE)
-        self.assertEqual(r["planning"]["scope_added_after_start"]["except_issue_types"], ["Defect"])
+        self.assertEqual(r["planning"]["scope_added_after_start"]["count_only_types"], ["Defect"])
         self.assertTrue(r["planning"]["subtask"]["require_assignee"])
         self.assertEqual(r["daily"]["summary"]["include"], ["open", "in_progress", "done"])
         self.assertEqual(r["release"]["notify_channel"], "teams")
