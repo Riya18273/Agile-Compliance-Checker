@@ -498,3 +498,46 @@ def check_carry_over(sprint: Sprint | None, issues: list[Issue], previous: list[
             out.append(Finding("carried_over_too_long", "warn", i.key, f"{i.key} has been in {n} sprints in a row and is not done (limit {limit})",
                                "Split it, re-plan it or take it out of the sprint"))
     return [_waive(f, rules, today) for f in out]
+
+
+# ------------------------------------------------------------------ worklog against capacity
+def worklog_hours(sprint: Sprint, issues: list[Issue]) -> tuple[float, bool]:
+    """Team total: the hours logged on the sprint's items on days inside the sprint (start day to end day), and whether every work log was read.
+    Jira returns at most 20 work logs per issue, so an issue with more is reported as incomplete. Epics are skipped; sub-tasks and defects are included."""
+    first, last = sprint.start.date(), sprint.end.date()
+    seconds, complete = 0, True
+    for i in issues:
+        if i.type.lower() == "epic":
+            continue
+        seconds += sum(w["seconds"] for w in i.worklogs if w.get("started") and first <= w["started"].date() <= last)
+        if i.worklog_total > len(i.worklogs):
+            complete = False
+    return seconds / 3600, complete
+
+
+def check_worklog_capacity(sprint: Sprint | None, issues: list[Issue], rules: dict, today: date) -> list[Finding]:
+    """Time logged in a completed sprint against the team's capacity in hours. Rule: planning.worklog_vs_capacity (capacity_hours, below_capacity,
+    over_capacity_warn_pct). A team total, never per person. With no capacity_hours the total is reported and there is no verdict."""
+    cfg = (rules.get("planning") or {}).get("worklog_vs_capacity")
+    if not cfg or not sprint or not sprint.start or not sprint.end:
+        return []
+    hours, complete = worklog_hours(sprint, issues)
+    cap = cfg.get("capacity_hours")
+    name = sprint.name
+    if not cap:
+        out = [Finding("worklog_capacity_unset", "info", None, f"{hours:.0f} h were logged in sprint '{name}'. No capacity_hours is set, so there is no verdict",
+                       "Set planning.worklog_vs_capacity.capacity_hours")]
+    elif hours < cap:
+        if not complete:
+            out = [Finding("worklog_incomplete", "info", None, f"{hours:.0f} h read against a capacity of {cap:g} h in sprint '{name}', but some issues have more work logs than Jira returns, "
+                           "so the total may be too low", "Check the time logged by hand")]
+        else:
+            sev = {"critical": "fail", "fail": "fail", "warn": "warn"}.get(str(cfg.get("below_capacity", "warn")).lower(), "info")
+            out = [Finding("worklog_under_capacity", sev, None, f"{hours:.0f} h were logged in sprint '{name}', {cap - hours:.0f} h under the capacity of {cap:g} h ({100 * hours / cap:.0f}%)",
+                           "Ask the team to log the time that was spent")]
+    elif hours > cap * (1 + cfg.get("over_capacity_warn_pct", 25) / 100):
+        out = [Finding("worklog_over_capacity", "warn", None, f"{hours:.0f} h were logged in sprint '{name}', {hours - cap:.0f} h over the capacity of {cap:g} h "
+                       f"({100 * hours / cap:.0f}%, limit {100 + cfg.get('over_capacity_warn_pct', 25)}%)", "Check the capacity figure and whether time was logged on the right sprint")]
+    else:
+        out = [Finding("worklog_within_capacity", "info", None, f"{hours:.0f} h were logged in sprint '{name}', within the capacity of {cap:g} h", "")]
+    return [_waive(f, rules, today) for f in out]

@@ -74,7 +74,7 @@ class RulebookYamlTest(unittest.TestCase):
     def test_doctor_warns_about_unbuilt_blocks(self):
         rules, _, _ = load_rules("x", EXAMPLE)
         names = unbuilt_rules(rules)
-        self.assertIn("planning.worklog_vs_capacity", names)
+        self.assertIn("refinement", names)
         self.assertTrue(hasattr(doctor, "unbuilt_rules"))
 
 

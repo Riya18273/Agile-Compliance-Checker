@@ -42,8 +42,8 @@ planning:                    # extra sprint-planning and sprint-end rules (from 
     days_before_end: 2          # how many days before the sprint ends it starts to warn
     severity: warn
     issue_types: [Defect]
-  worklog_vs_capacity:       # checked once, when the sprint is completed
-    capacity_hours:          # TODO: team capacity in hours for the sprint (how it is counted is still to be agreed)
+  worklog_vs_capacity:       # built 9 Dec: checked once, when the sprint is completed. A team total, never per person
+    capacity_hours:          # TODO: the team's capacity in hours for one sprint. While it is empty the message shows the hours logged and gives no verdict
     below_capacity: critical # total time logged under capacity
     over_capacity_warn_pct: 25   # read as: logged time exceeds capacity by more than 25%
   sprint_timing:             # warn when a sprint is completed early or late
@@ -162,6 +162,10 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    worklog_vs_capacity:     # built 9 Dec: one message when a sprint has been completed, once per sprint
+      channel: daily
+      max_posts: 1
+      trigger_window_days: 7
     sprint_start_summary:    # built 9 Dec: one message on the day a sprint starts, once per sprint
       channel: daily
       max_posts: 1

@@ -227,7 +227,7 @@ def send_posts(posts: list[Post], rules: dict, state: dict, today: date, post=No
             entry["posts"].append({"stage": stage, "channel": p.channel, "date": today.isoformat()})
 
 
-JOB_NAMES = {"sprint_start_summary": "Sprint Start Summary", "hygiene_watch": "Hygiene Watch", "sprint_closure_watch": "Sprint Closure Watch", "data_quality": "Data Quality", "weekly_summary": "Weekly Summary", "daily_scrum_updates": "Daily Scrum Updates", "sprint_planning_compliance": "Sprint Planning Compliance", "overdue_release": "Overdue Release",
+JOB_NAMES = {"worklog_vs_capacity": "Time Logged Against Capacity", "sprint_start_summary": "Sprint Start Summary", "hygiene_watch": "Hygiene Watch", "sprint_closure_watch": "Sprint Closure Watch", "data_quality": "Data Quality", "weekly_summary": "Weekly Summary", "daily_scrum_updates": "Daily Scrum Updates", "sprint_planning_compliance": "Sprint Planning Compliance", "overdue_release": "Overdue Release",
              "release_documents": "Release Documents", "prd_to_story": "PRD/PPD to Story", "release_plan": "Release Plan"}
 
 

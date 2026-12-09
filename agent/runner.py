@@ -11,7 +11,7 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "sprint_start_summary", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "sprint_start_summary", "worklog_vs_capacity", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -28,7 +28,8 @@ LABELS = {
     "sprint_closed_early": "Sprint completed early", "duplicate_title": "Duplicate title", "patch_before_base": "Patch dated before its base release",
     "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
     "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started", "added_after_start_counts": "Added after the sprint started (counts)",
-    "carried_over_too_long": "Carried over too many sprints",
+    "carried_over_too_long": "Carried over too many sprints", "worklog_under_capacity": "Time logged under capacity", "worklog_over_capacity": "Time logged over capacity",
+    "worklog_within_capacity": "Time logged within capacity", "worklog_capacity_unset": "Capacity not set", "worklog_incomplete": "Time logged, may be incomplete",
 }
 
 
@@ -288,6 +289,30 @@ def start_summary_items(ctx: Context) -> list[dict]:
              "rows_table": rows, "widths": [4, 1, 6], "actions": jira_action(every, "items failing readiness")}]
 
 
+def worklog_items(ctx: Context) -> list[dict]:
+    """One message per completed sprint: the hours logged against the team's capacity. Rule: planning.worklog_vs_capacity. Built when a sprint has been
+    completed within trigger_window_days (a preview takes the latest closed sprint), and posted once per sprint. A team total: nobody is named."""
+    if not (ctx.rules.get("planning") or {}).get("worklog_vs_capacity"):
+        return []
+    window = (ctx.rules["schedule"]["jobs"].get("worklog_vs_capacity") or {}).get("trigger_window_days", 7)
+    s = ctx.recent_completed_sprint(window)
+    if s is None and ctx.preview:
+        done = [x for x in ctx.jira.sprints(ctx.board, "closed")[-3:] if x.complete]
+        s = max(done, key=lambda x: x.complete, default=None)
+    if s is None:
+        return []
+    issues = ctx.closed_issues(s)
+    found = [f for f in checks.check_worklog_capacity(s, issues, ctx.rules, ctx.today) if not f.waived]
+    if not found:
+        return []
+    f = found[0]
+    hours, _ = checks.worklog_hours(s, issues)
+    cap = ctx.rules["planning"]["worklog_vs_capacity"].get("capacity_hours")
+    rows = [["Time logged in the sprint", f"{hours:.0f} h"], ["Agreed capacity", f"{cap:g} h" if cap else "not set"], ["Result", label(f.rule)]]
+    return [{"job": "worklog_vs_capacity", "key": f"{s.id}:worklog", "title": f"Time logged against capacity: {s.name}", "columns": ["What", "Value"], "row": None,
+             "text": f.evidence + (". " + f.suggestion if f.suggestion else "") + ". Team total only.", "rows_table": rows, "widths": [4, 2]}]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -299,6 +324,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return planning_items(ctx)
     if job == "sprint_start_summary":
         return start_summary_items(ctx)
+    if job == "worklog_vs_capacity":
+        return worklog_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []
