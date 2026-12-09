@@ -124,11 +124,12 @@ sprint:                      # Rulebook sheet 12. NOT YET CHECKED BY CODE
   patch_before_base: true    # built 8 Dec: warn when a patch version is dated before its base release
   duplicate_titles: true     # built 8 Dec: warn when two stories share a title (sprint items and the open backlog)
   duplicate_titles_limit: 200   # how many open backlog items are compared
-metrics:                     # Rulebook sheet 8. NOT YET CHECKED BY CODE
+metrics:                     # Rulebook sheet 8. built 9 Dec: a scorecard for each completed sprint (agent/metrics.py). Numbers only; a limit below adds one line when it is passed
   lead_and_cycle_time: true
   scope_change: true
   defects_vs_stories: true   # defects are sub-tasks of type Defect under a story
-  carry_over_max_pct:        # TODO: share of a sprint's points that may roll over
+  trend_sprints: 3           # how many sprints the scorecard shows side by side
+  carry_over_max_pct:        # TODO: share of a sprint's points that may roll over. Empty: no limit, the number is shown
   aging_days:                # TODO: an item older than this is reported as ageing
 time:                        # Rulebook sheet 13. NOT YET CHECKED BY CODE. Team totals only, never per person
   done_requires_worklog: true
@@ -162,6 +163,10 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    sprint_metrics:          # built 9 Dec: one scorecard when a sprint has been completed, once per sprint, to the Weekly channel
+      channel: weekly
+      max_posts: 1
+      trigger_window_days: 7
     worklog_vs_capacity:     # built 9 Dec: one message when a sprint has been completed, once per sprint
       channel: daily
       max_posts: 1

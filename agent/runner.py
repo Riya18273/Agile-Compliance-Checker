@@ -11,7 +11,7 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "sprint_start_summary", "worklog_vs_capacity", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -317,6 +317,47 @@ def worklog_items(ctx: Context) -> list[dict]:
              "rows_table": rows, "widths": [4, 2], "tables": tables}]
 
 
+def metrics_items(ctx: Context) -> list[dict]:
+    """One scorecard per completed sprint: the numbers for that sprint and the sprints before it, with a trend. Rules: metrics.*. Built when a sprint has been
+    completed within trigger_window_days (a preview takes the latest closed sprint) and posted once per sprint. Numbers only: no verdict unless the team set a limit."""
+    from . import metrics
+    cfg = ctx.rules.get("metrics")
+    if not cfg:
+        return []
+    jcfg = ctx.rules["schedule"]["jobs"].get("sprint_metrics") or {}
+    s = ctx.recent_completed_sprint(jcfg.get("trigger_window_days", 7))
+    closed = [x for x in ctx.jira.sprints(ctx.board, "closed") if x.complete]
+    if s is None and ctx.preview:
+        s = max(closed, key=lambda x: x.complete, default=None)
+    if s is None:
+        return []
+    upto = [x for x in closed if x.complete <= s.complete][-max(cfg.get("trend_sprints", 3), 1):]
+    history = []
+    for x in upto:
+        try:
+            history.append((x, metrics.sprint_metrics(x, ctx.closed_issues(x), ctx.rules, ctx.today)))
+        except Exception as e:  # noqa: BLE001
+            ctx.problems.append(f"sprint metrics ({x.name}): " + safe_error(e))
+    if not history or history[-1][0].id != s.id:
+        return []
+    last = history[-1][1]
+    columns = ["Metric", *[x.end.strftime("%d %b") if x.end else m["end"].strftime("%d %b") for x, m in history], "Trend"]
+    lines = [f"Sprint '{s.name}' (completed {last['end'].isoformat()}): {last['completed_points']:g} of {last['committed_points'] + last['added_points']:g} points completed. "
+             "Columns are sprint end dates; the trend compares the last two."]
+    limit = cfg.get("carry_over_max_pct")
+    if limit and last["carry_pct"] is not None and last["carry_pct"] > limit:
+        lines.append(f"Carry-over is {last['carry_pct']}% against the agreed limit of {limit}%.")
+    aging = metrics.aging_items(ctx.issues, ctx.rules, ctx.today) if ctx.sprint else []
+    if aging:
+        lines.append(f"{len(aging)} item(s) in the current sprint are older than {cfg['aging_days']} days and not done.")
+    if last["without_estimate"]:
+        lines.append(f"Data gap: {last['without_estimate']} item(s) had no estimate and count as 0 points.")
+    lines.append("Removal from a sprint is not measured. Velocity is for planning, not for comparing teams. Team level only.")
+    return [{"job": "sprint_metrics", "key": f"{s.id}:metrics", "title": f"Sprint metrics: {s.name}", "columns": columns, "row": None, "text": " ".join(lines),
+             "rows_table": metrics.trend_rows([m for _, m in history], ctx.rules), "widths": [4] + [1] * (len(columns) - 1),
+             "actions": jira_action(aging, "ageing items") if aging else []}]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -330,6 +371,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return start_summary_items(ctx)
     if job == "worklog_vs_capacity":
         return worklog_items(ctx)
+    if job == "sprint_metrics":
+        return metrics_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []

@@ -35,6 +35,7 @@ class Issue:
     subtask_types: list[str] = field(default_factory=list)  # issue type names of its sub-tasks, e.g. SDT, TCC, TCE
     parent: str | None = None  # the key of the parent story when this issue is a sub-task
     aggregate_time_spent_seconds: int | None = None  # Jira's own total: this issue's time plus all its sub-tasks
+    first_status_change: datetime | None = None  # the first time its status changed: the start of its cycle time
     created: datetime | None = None  # when the issue was created: stands in for the sprint tagging date when the history has none (created inside the sprint)
 
 
@@ -89,6 +90,14 @@ def first_sprint_tagging(raw: dict) -> datetime | None:
     return None
 
 
+def first_status_change(raw: dict) -> datetime | None:
+    """When the status first changed, from the history. None when the history has no status change."""
+    for h in sorted((raw.get("changelog") or {}).get("histories", []), key=lambda h: h["created"]):
+        if any(i.get("field") == "status" for i in h.get("items", [])):
+            return parse_dt(h["created"])
+    return None
+
+
 def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
     f = raw["fields"]
     updated = parse_dt(f.get("updated")) or datetime.min
@@ -120,7 +129,7 @@ def normalise_issue(raw: dict, jira_cfg: dict) -> Issue:
         fix_versions=[v.get("name", "") for v in f.get("fixVersions") or []],
         components=[c.get("name", "") for c in f.get("components") or []],
         time_spent_seconds=f.get("timespent"), worklogs=worklogs, worklog_total=wl.get("total", len(worklogs)),
-        first_sprint_tagged_at=first_sprint_tagging(raw), created=parse_dt(f.get("created")),
+        first_sprint_tagged_at=first_sprint_tagging(raw), created=parse_dt(f.get("created")), first_status_change=first_status_change(raw),
         parent=(f.get("parent") or {}).get("key") if f["issuetype"].get("subtask") else None, aggregate_time_spent_seconds=f.get("aggregatetimespent"),
         subtask_types=[((s.get("fields") or {}).get("issuetype") or {}).get("name", "") for s in f.get("subtasks") or []],
     )
