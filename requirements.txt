@@ -4,3 +4,4 @@ pydantic>=2
 requests
 beautifulsoup4
 pyyaml
+openpyxl
