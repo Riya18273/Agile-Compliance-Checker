@@ -378,7 +378,9 @@ def run_runner(a) -> None:
     rules, ver, src = team_rules(a.team, getattr(a, "apply", False) or getattr(a, "send", False))
     now = datetime.now()
     today = date.fromisoformat(a.date) if a.date else now.date()
-    wanted = [j.strip() for j in a.jobs.split(",")] if a.jobs else list(runner.SUPPORTED)
+    # No --jobs: every built job except those switched off in the rules (schedule.jobs.<job>.enabled: false). Naming a job with --jobs always runs it.
+    jobs_cfg = rules.get("schedule", {}).get("jobs", {}) or {}
+    wanted = [j.strip() for j in a.jobs.split(",")] if a.jobs else [j for j in runner.SUPPORTED if (jobs_cfg.get(j) or {}).get("enabled", True)]
     findings: list = []
     items: list = []
     failures: list = []

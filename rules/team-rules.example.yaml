@@ -165,6 +165,7 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
       channel: weekly
       every_days: 7
     estimate_review:         # built 9 Dec: on the day a sprint starts, the stories with an INVEST gap that code can find
+      enabled: false           # switched off for the scheduled run until the team wants it; --jobs estimate_review still runs it
       channel: daily
       max_posts: 1
       trigger_window_days: 1   # also posts if the run on the start day was missed

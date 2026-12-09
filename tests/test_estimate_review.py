@@ -150,5 +150,12 @@ class CardTest(unittest.TestCase):
         self.assertEqual(posts[0].card["attachments"][0]["content"]["body"][0]["text"], "Story review at sprint start: S9 (preview)")
 
 
+class SwitchTest(unittest.TestCase):
+    def test_the_job_is_switched_off_in_the_rules_so_the_scheduled_run_skips_it(self):
+        self.assertIs(RULES["schedule"]["jobs"]["estimate_review"].get("enabled"), False)
+        src = (Path(__file__).resolve().parent.parent / "agent" / "cli.py").read_text(encoding="utf-8")
+        self.assertIn('.get("enabled", True)', src)
+
+
 if __name__ == "__main__":
     unittest.main()
