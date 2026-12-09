@@ -1,6 +1,6 @@
 ---
 name: mom-action-tracker
-description: Read the Action items in the team's Confluence minutes of meeting (refinement, show and tell, retro) and post the open ones once a week to the Weekly channel as a reminder table, with the owner and the due date when the notes mention them. Use for the weekly reminder, or when asked "what actions from our meetings are still open?".
+description: Read the team's Confluence minutes of meeting (refinement, show and tell, retro). Post the open action items once a week to the Weekly channel with the owner and due date when the notes mention them, and post a daily 'Retro is pending' reminder to the Daily channel when a completed sprint has no retro page within 8 days (it can be dismissed). Use for the weekly reminder, or when asked "what actions are still open?" or "was the retro held?".
 ---
 
 # MOM Action Tracker
@@ -42,8 +42,29 @@ The root holds one sub-folder per meeting type, and each folder holds one page p
 - Owners and due dates are shown as the notes give them. The tracker lists who an item was given to. It never counts, scores or ranks people, and it shows no totals per person.
 - Say "Not mentioned" instead of guessing an owner or a date.
 
+## Retro is pending (the second job)
+A retro that is never held is the same kind of gap, so the same minutes are used to check it.
+```
+python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs retro_pending [--preview] [--apply]
+```
+Code: `retro_items` in `agent/runner.py`, `agent/dismiss.py`. Rules: `retro.evidence_required` (switches it on), `retro.overdue_days_after_sprint_end` (8) and `retro.search_from_days_before_end` (3), plus the `mom_tracker` block for where the minutes are.
+1. **Find the sprint** completed within the last 8 days (Jira, read-only).
+2. **Look for its retro** in the Retro folder of the minutes: a page whose meeting date is from 3 days before the sprint's end to 8 days after its completion. The meeting date is the date at the start of the title, else the date in the notes, else the last edit. The folder's landing page (the one with an "Add Retrospective" button) is not a retro.
+3. **No retro found:** post "Retro is pending" to the Daily channel, once on each working day until the deadline. The message gives the sprint, the completion date, the deadline and the dates searched, and it names the newest retro page found.
+4. **A retro page appears:** the reminder stops by itself.
+5. **Dismiss it** when the retro was held in another way (or is not needed). A Teams webhook is one-way and cannot carry a button that talks back, so the message prints the exact command:
+```
+python -m agent.cli dismiss --team <team> --key retro_pending:<sprint id> --reason "<why>"
+python -m agent.cli dismiss --team <team> --list
+python -m agent.cli dismiss --team <team> --key retro_pending:<sprint id> --undo
+```
+A dismissal is a local record (`runs/dismissed.json`) and an audit entry. Nothing is sent, and nothing is written to Jira or Confluence. A preview still shows a dismissed reminder.
+6. If the minutes cannot be read, that is reported as a problem and no reminder is sent: an unreadable folder is never reported as "no retro".
+
 ## Known limits
 - A plain bullet cannot be marked done, so it drops off only when the meeting is older than the lookback. Teams that want real tracking should write actions as Confluence tasks (type `[]` in the notes).
 - A name written in an item is matched only against the people on the same page, so an action naming someone who did not attend shows "Not mentioned" for the owner (the text still shows the name).
 - Items are read from the Action items section only. Actions written under Decisions or Discussion topics are not read.
-- The newest meeting pages in the Digital Banking folders are from November 2025, so a real run lists nothing until a new meeting page is added.
+- The newest meeting pages in the Digital Banking folders are from November 2025, so the weekly reminder lists nothing until a new meeting page is added.
+- A retro is found only if its page sits in the Retro folder. A retro written elsewhere shows as pending until the reminder is dismissed.
+- The dismiss command runs on the computer that runs the scheduled task, because the record is kept there.

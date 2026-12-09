@@ -16,7 +16,7 @@ TODAY = date(2026, 12, 9)
 class RulebookYamlTest(unittest.TestCase):
     def test_example_file_carries_every_unbuilt_block(self):
         rules, _, _ = load_rules("x", EXAMPLE)
-        self.assertEqual(sorted(unbuilt_rules(rules)), sorted(set(UNBUILT_RULES) - {"sprint.max_carry_count"}))   # empty in the example: not set, so not reported
+        self.assertEqual(sorted(unbuilt_rules(rules)), sorted(set(UNBUILT_RULES) - {"retro.timebox_minutes"}))   # empty in the example: not set, so not reported
 
     def test_defaults_have_no_unbuilt_blocks(self):
         self.assertEqual(unbuilt_rules(DEFAULTS), [])

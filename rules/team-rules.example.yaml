@@ -57,14 +57,15 @@ daily:
   max_items_reported: 10
   summary:                   # built 8 Dec: the daily message lists these groups
     include: [open, in_progress, done]
-retro:                       # Rulebook sheet 9. NOT YET CHECKED BY CODE
+retro:                       # Rulebook sheet 9. Built: evidence_required (a retro page exists) and overdue_days_after_sprint_end. The other keys are NOT YET CHECKED BY CODE
   evidence_required: true    # a retro page or notes exist for each closed sprint
   max_actions: 3
   actions_need_owner_and_due_date: true
   close_the_loop: true       # earlier actions are tracked by Jira key
   transcripts_allowed: false # privacy gate: stays off until the team agrees to transcript analysis
   timebox_minutes:           # TODO
-  overdue_days_after_sprint_end:   # TODO: how long after a sprint a missing retro becomes a finding
+  overdue_days_after_sprint_end: 8   # built 9 Dec: a sprint completed within this many days with no retro page in the minutes of meeting gets a daily 'Retro is pending' reminder
+  search_from_days_before_end: 3   # a retro held up to this many days before the sprint's end still counts for that sprint
 review:
   demo_each_done_story: true
   feedback_captured: true
@@ -163,6 +164,9 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    retro_pending:           # built 9 Dec: 'Retro is pending' daily to the Daily channel, within 8 days of a completed sprint, until a retro page exists or it is dismissed
+      channel: daily
+      every_days: 1
     mom_action_tracker:      # built 9 Dec: one weekly reminder with the open action items from the minutes of meeting
       channel: weekly
       every_days: 7

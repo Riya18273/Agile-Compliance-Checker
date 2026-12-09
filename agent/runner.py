@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "retro_pending", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -116,6 +116,8 @@ class Context:
         self.state: dict = {}              # the post counters, so a job knows which items already started their ladder
         self.preview = False
         self.plan_info = None              # set by the release_plan job: the plan the page is built from
+        self.team = ""                    # the team name, for the dismiss command shown in a reminder
+        self.dismissed = None              # the dismissed reminders (replaceable in tests)
         self.mom_source = None             # a function returning the meeting pages (replaceable in tests)
         self.user_name = None              # a function from an account id to a display name (replaceable in tests)
         self._sprint = False
@@ -406,6 +408,53 @@ def mom_items(ctx: Context) -> list[dict]:
              "rows_table": summary, "widths": [4, 1, 1], "tables": tables, "actions": [{"title": "Open the minutes of meeting", "url": url}] if url else []}]
 
 
+def retro_items(ctx: Context) -> list[dict]:
+    """'Retro is pending': a sprint was completed within retro.overdue_days_after_sprint_end days (8) and the minutes of meeting hold no retro page for it. Posted
+    daily to the Daily channel until a retro page appears or the coach dismisses the reminder (python -m agent.cli dismiss). A retro page is a page in the Retro
+    folder of the minutes whose meeting date is from retro.search_from_days_before_end days (3) before the sprint's end to the deadline. Nothing is guessed:
+    if the minutes cannot be read, that is reported as a problem and no reminder is sent."""
+    from . import dismiss, mom_tracker
+    rcfg, mcfg = ctx.rules.get("retro") or {}, ctx.rules.get("mom_tracker") or {}
+    if not rcfg.get("evidence_required"):
+        return []
+    deadline = rcfg.get("overdue_days_after_sprint_end") or 8
+    before = rcfg.get("search_from_days_before_end", 3)
+    s = ctx.recent_completed_sprint(deadline)
+    if s is None and ctx.preview:
+        done = [x for x in ctx.jira.sprints(ctx.board, "closed")[-3:] if x.complete]
+        s = max(done, key=lambda x: x.complete, default=None)
+    if s is None or not s.end:
+        return []
+    key = f"retro_pending:{s.id}"
+    if not ctx.preview and dismiss.is_dismissed(ctx.dismissed if ctx.dismissed is not None else dismiss.load(), key):
+        return []
+    if not mcfg.get("root_id"):
+        ctx.problems.append("Retro pending: mom_tracker.root_id is not set, so the retro pages cannot be read")
+        return []
+    cat = mcfg.get("retro_category", "Retro")
+    try:
+        pages = (ctx.mom_source or (lambda: mom_tracker.load_pages(mcfg, ctx.today, ctx.preview, only=cat)))()
+    except Exception as e:  # noqa: BLE001
+        ctx.problems.append("Retro pending: " + safe_error(e))
+        return []
+    first, last = s.end.date() - timedelta(days=before), s.complete.date() + timedelta(days=deadline)
+    retros = [(mom_tracker.meeting_date(p["html"], p["title"], p.get("when")), p) for p in pages
+              if p["category"] == cat and "create-from-template" not in p["html"]]       # the folder's landing page (an 'Add Retrospective' button) is not a retro
+    if any(d and first <= d <= last for d, _ in retros):
+        return []
+    newest = max(((d, p) for d, p in retros if d), key=lambda dp: dp[0], default=None)
+    due = s.complete.date() + timedelta(days=deadline)
+    seen = f"The newest retro page found is '{newest[1]['title'][:50]}' of {newest[0].isoformat()}." if newest else "No retro page was found in the minutes."
+    text = (f"Sprint '{s.name}' was completed on {s.complete.date().isoformat()}. No retro page dated {first.isoformat()} to {last.isoformat()} was found in the minutes of "
+            f"meeting. {seen} Add the retro notes to the Retro folder in Confluence by {due.isoformat()}: that clears this reminder. To dismiss it instead, run: "
+            + dismiss.command(ctx.team, key))
+    base = os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/")
+    url = f"{base}/pages/viewpage.action?pageId={mcfg['root_id']}" if base.startswith("https://") and mcfg.get("root_type", "page") == "page" else ""
+    return [{"job": "retro_pending", "key": str(s.id), "title": f"Retro is pending: {s.name}", "columns": ["Sprint", "Completed", "Retro due by", "Status"], "widths": [4, 2, 2, 3],
+             "row": [s.name, s.complete.date().isoformat(), due.isoformat(), "Retro is pending"], "text": text,
+             "actions": [{"title": "Open the minutes of meeting", "url": url}] if url else []}]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -423,6 +472,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return metrics_items(ctx)
     if job == "mom_action_tracker":
         return mom_items(ctx)
+    if job == "retro_pending":
+        return retro_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []

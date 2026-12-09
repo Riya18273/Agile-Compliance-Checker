@@ -18,7 +18,7 @@ import os
 from datetime import date, datetime
 from pathlib import Path
 
-from . import audit, checks, confluence_writer, env, heartbeat, notify, plan_job, release_docs, runner, teams_sender
+from . import audit, checks, confluence_writer, dismiss, env, heartbeat, notify, plan_job, release_docs, runner, teams_sender
 from .jira import JiraClient
 from .rules import load_rules
 
@@ -385,6 +385,7 @@ def run_runner(a) -> None:
     unbuilt = [j for j in wanted if j in runner.NOT_BUILT]
     ctx = runner.Context(JiraClient(), rules, a.board, a.project, today, now)
     ctx.preview = a.preview
+    ctx.team = a.team
     ctx.state = teams_sender.load_state() if not a.preview else {}
     for job in [j for j in wanted if j not in runner.NOT_BUILT]:
         try:
@@ -458,6 +459,29 @@ def run_runner(a) -> None:
     print(text, f"{chr(10)}Report: {rp}{chr(10)}Audit:  {ap}")
     if any(f.severity == "fail" for f in findings):
         raise SystemExit(1)
+
+
+def run_dismiss(a) -> None:
+    """Dismiss (or restore, or list) a reminder such as retro_pending:5. A local record only: nothing is posted, sent or written to Jira or Confluence."""
+    rules, ver, src = team_rules(a.team, False)
+    today = datetime.now().date()
+    state = dismiss.load()
+    findings: list = []
+    if a.list:
+        lines = [f"{k}: dismissed {v.get('date', '?')}" + (f" ({v['reason']})" if v.get("reason") else "") for k, v in sorted((state.get("items") or {}).items())] or ["No reminder is dismissed."]
+    elif not a.key:
+        raise SystemExit("Give the reminder key with --key (for example retro_pending:5), or use --list.")
+    elif a.undo:
+        lines = [f"[restored] {a.key}" if dismiss.remove(state, a.key) else f"[not dismissed] {a.key} was not on the list"]
+        dismiss.save(state)
+    else:
+        dismiss.add(state, a.key, today, a.reason or "")
+        dismiss.save(state)
+        lines = [f"[dismissed] {a.key}: it will not be posted again. Undo with: python -m agent.cli dismiss --team {a.team} --key {a.key} --undo"]
+    meta = {"Team": a.team, "Day": today.isoformat(), "Rules": f"{src} @ {ver}"}
+    text = render("Dismissed Reminders", meta, findings) + chr(10) + chr(10).join(lines) + chr(10)
+    rp, ap = _save("dismiss", a.team, (rules, ver, src), {"key": a.key, "undo": a.undo, "list": a.list}, findings, text)
+    print(text, f"{chr(10)}Report: {rp}{chr(10)}Audit:  {ap}")
 
 
 def run_heartbeat(a) -> None:
@@ -539,6 +563,12 @@ def main() -> None:
     hb.add_argument("--team", required=True)
     hb.add_argument("--date", help="treat this day as today (YYYY-MM-DD)")
     hb.add_argument("--apply", action="store_true", help="really post the alert (default: dry run)")
+    dm = sub.add_parser("dismiss", help="dismiss a reminder such as retro_pending:5 so it is not posted again (a local record)")
+    dm.add_argument("--team", required=True)
+    dm.add_argument("--key", help="the reminder key shown in the message, for example retro_pending:5")
+    dm.add_argument("--reason", help="why it is dismissed (short)")
+    dm.add_argument("--undo", action="store_true", help="restore a dismissed reminder")
+    dm.add_argument("--list", action="store_true", help="list the dismissed reminders")
     a = ap.parse_args()
     cmd = route(a.text) if a.cmd == "route" else a.cmd
     if cmd == "planning":
@@ -554,6 +584,8 @@ def main() -> None:
         run_docs(a)
     elif cmd == "heartbeat":
         run_heartbeat(a)
+    elif cmd == "dismiss":
+        run_dismiss(a)
     elif cmd == "run":
         run_runner(a)
     elif cmd == "teams-send":

@@ -88,7 +88,7 @@ def category_of(folder_title: str, categories: dict) -> str | None:
     return None
 
 
-def load_pages(cfg: dict, today: date, preview: bool = False) -> list[dict]:
+def load_pages(cfg: dict, today: date, preview: bool = False, only: str | None = None) -> list[dict]:
     """The meeting pages under the MOM page or folder, with their text (read only). A page whose title starts with a date older than the lookback is not read.
     A preview ignores the lookback and takes the newest few pages of each category, so something can be shown for a quiet team."""
     from . import confluence
@@ -102,6 +102,7 @@ def load_pages(cfg: dict, today: date, preview: bool = False) -> list[dict]:
             folders[str(r["id"])] = category_of(r.get("title", ""), cats)
     cutoff = today - timedelta(days=cfg.get("lookback_days", 90))
     per_cat: dict[str, list[dict]] = {}
+    folders = {k: v for k, v in folders.items() if v and (only is None or v == only)}     # `only`: read just one category
     for r in tree:
         cat = folders.get(str(r.get("parentId")))
         if r.get("type") != "page" or not cat:
