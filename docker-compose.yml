@@ -1,0 +1,20 @@
+# Run on the server in one folder that holds this file, .env, rules/m5r.yaml and runs/ (see docs/DEPLOY-SERVER.md).
+# Start as a dry run (default). Real posting: set COMPLIANCE_APPLY=1 below, then `docker compose up -d`.
+services:
+  compliance:
+    image: agile-compliance:latest
+    container_name: agile-compliance
+    restart: unless-stopped
+    env_file: .env                          # secrets stay on the server, never in the image
+    environment:
+      TZ: Asia/Kolkata
+      TEAM: m5r
+      BOARD: "71"
+      PROJECT: M5R
+      RUN_AT: "12:00"
+      HEARTBEAT_AT: "14:00"
+      COMPLIANCE_APPLY: "0"                 # "1" switches real posting on
+    volumes:
+      - ./rules/m5r.yaml:/app/rules/m5r.yaml:ro
+      - ./runs:/app/runs                    # post counters, heartbeat, dismissed reminders, audit
+      - ./reports:/app/reports

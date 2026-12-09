@@ -1,0 +1,17 @@
+.env
+.env.*
+*.key
+*.pem
+.git
+.claude
+runs
+reports
+output
+docs
+tests
+rules/*.yaml
+!rules/team-rules.example.yaml
+scripts/apply.flag
+__pycache__
+*.pyc
+.venv
