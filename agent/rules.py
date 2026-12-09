@@ -130,10 +130,10 @@ def validate_rules(rules: dict, source: str = "") -> None:
 
 
 UNBUILT_RULES = [  # rule blocks that can be written in a team file but that no check reads yet
-    "planning.summary_on_start", "planning.scope_added_after_start", "planning.worklog_vs_capacity",
+    "planning.worklog_vs_capacity",
     "release_documents.scope_in_version_description", "release_documents.completion_summary",
     "frs.template_applies_to", "refinement",
-    "sprint.max_carry_count", "metrics", "time", "retro", "review",
+    "metrics", "time", "retro", "review",
 ]
 
 

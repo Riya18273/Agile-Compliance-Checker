@@ -27,14 +27,15 @@ story:
     
 planning:                    # extra sprint-planning and sprint-end rules (from the Rulebook workbook, sheet 1)
   # NOT YET CHECKED BY CODE: each block below is recorded and python -m agent.doctor warns until its check is built
-  summary_on_start:          # when a sprint starts, post a summary of every failed check to the team channel
+  summary_on_start:          # built 9 Dec: when a sprint starts, one summary of every failed check goes to the Daily channel
     enabled: true
     only_failures: true
     channel: teams
   subtask:                   # built 8 Dec: checked with the daily message
     require_assignee: true   # every sub-task has an assignee
     warn_done_without_worklog: true   # a sub-task completed with no time logged is a warning
-  scope_added_after_start:   # an item added after the sprint started
+  scope_added_after_start:   # built 9 Dec: an item added after the sprint started, checked with the daily message
+    grace_days: 0              # an item added on the start day itself is planned scope
     severity: warn
     except_issue_types: [Defect]   # defects are sub-tasks of a story
   open_defects_at_sprint_end:   # built 8 Dec: checked with the daily message in the last days of a sprint, and after it
@@ -119,7 +120,7 @@ sprint:                      # Rulebook sheet 12. NOT YET CHECKED BY CODE
   length_tolerance_days: 2   # a sprint may differ from sprint_length_days by this much (agreed: recent sprints ran 12 to 13 days)
   max_close_lag_days: 1      # warn when a sprint is closed more than this many days after its end date
   closed_sprints_checked: 2  # how many of the latest closed sprints the closure watch looks at
-  max_carry_count:           # TODO: how many sprints in a row an item may stay before it is flagged
+  max_carry_count: 2         # built 9 Dec: warn when an item is in more than this many sprints in a row and not done (a starting value: CONFIRM)
   patch_before_base: true    # built 8 Dec: warn when a patch version is dated before its base release
   duplicate_titles: true     # built 8 Dec: warn when two stories share a title (sprint items and the open backlog)
   duplicate_titles_limit: 200   # how many open backlog items are compared
@@ -161,6 +162,10 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    sprint_start_summary:    # built 9 Dec: one message on the day a sprint starts, once per sprint
+      channel: daily
+      max_posts: 1
+      trigger_window_days: 1   # also posts if the run on the start day was missed
     hygiene_watch:           # built 8 Dec: duplicate titles and patch versions dated before their base release, once a week
       channel: weekly
       every_days: 7

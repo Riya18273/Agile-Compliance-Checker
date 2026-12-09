@@ -441,3 +441,48 @@ def check_version_dates(versions: list[Version], rules: dict, today: date) -> li
                                f"Patch '{v.name}' is dated {v.release_date.isoformat()}, {n} days before its base release {base.name} ({base.release_date.isoformat()})",
                                "Check the patch's date: it cannot ship before the release it patches"))
     return [_waive(f, rules, today) for f in out]
+
+
+# ------------------------------------------------------------------ scope added after the start, carry-over
+def check_scope_added(sprint: Sprint | None, issues: list[Issue], rules: dict, today: date) -> list[Finding]:
+    """Items added to the sprint after it started. Rule: planning.scope_added_after_start (severity, except_issue_types, grace_days).
+    The date is when the item was FIRST added to any sprint (from its history), so an item carried over from an earlier sprint is never counted as new scope.
+    An item whose history has no such date is skipped: it cannot be known."""
+    cfg = (rules.get("planning") or {}).get("scope_added_after_start")
+    if not cfg or not sprint or not sprint.start:
+        return []
+    skip = {t.lower() for t in cfg.get("except_issue_types", [])}
+    grace = cfg.get("grace_days", 0)
+    out = []
+    for i in work_items(issues, rules):
+        t = i.first_sprint_tagged_at
+        if i.type.lower() in skip or t is None:
+            continue
+        late = (t.date() - sprint.start.date()).days
+        if late > grace:
+            out.append(Finding("scope_added_after_start", cfg.get("severity", "warn"), i.key,
+                               f"{i.key} was added to the sprint on {t.date().isoformat()}, {late} day(s) after it started on {sprint.start.date().isoformat()}",
+                               "Agree it with the team and the Product Owner, or move it out of the sprint"))
+    return [_waive(f, rules, today) for f in out]
+
+
+def check_carry_over(sprint: Sprint | None, issues: list[Issue], previous: list[list[Issue]], rules: dict, today: date) -> list[Finding]:
+    """Items that have stayed in the sprint, not done, for more sprints in a row than the team allows. Rule: sprint.max_carry_count.
+    `previous` is the issue list of each earlier closed sprint, the newest first (as many as the limit). Team-level: it names the item, never a person."""
+    limit = (rules.get("sprint") or {}).get("max_carry_count")
+    if not limit or not sprint:
+        return []
+    earlier = [{i.key for i in p} for p in previous]
+    out = []
+    for i in work_items(issues, rules):
+        if i.status_category == "done":
+            continue
+        n = 1
+        for keys in earlier:
+            if i.key not in keys:
+                break
+            n += 1
+        if n > limit:
+            out.append(Finding("carried_over_too_long", "warn", i.key, f"{i.key} has been in {n} sprints in a row and is not done (limit {limit})",
+                               "Split it, re-plan it or take it out of the sprint"))
+    return [_waive(f, rules, today) for f in out]

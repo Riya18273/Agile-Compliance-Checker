@@ -11,7 +11,7 @@ from datetime import date, datetime
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "sprint_start_summary", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -27,7 +27,8 @@ LABELS = {
     "sprint_overdue": "Sprint still active after its end date", "sprint_length": "Sprint length", "sprint_closed_late": "Sprint completed late",
     "sprint_closed_early": "Sprint completed early", "duplicate_title": "Duplicate title", "patch_before_base": "Patch dated before its base release",
     "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
-    "open_defect_at_sprint_end": "Open defect at sprint end",
+    "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started",
+    "carried_over_too_long": "Carried over too many sprints",
 }
 
 
@@ -134,9 +135,29 @@ class Context:
         if self._velocity is False:
             window = self.rules["velocity"]["window_sprints"]
             closed = self.jira.sprints(self.board, "closed")[-window:]
-            hist = checks.velocity_history([self.jira.sprint_issues(s.id, self.rules["jira"]) for s in closed])
+            hist = checks.velocity_history([self.closed_issues(s) for s in closed])
             self._velocity = checks.velocity_average(hist, window)
         return self._velocity
+
+    def closed_issues(self, sprint):
+        """The items of a closed sprint, read once and shared by the velocity and the carry-over check."""
+        cache = self.__dict__.setdefault("_closed_cache", {})
+        if sprint.id not in cache:
+            cache[sprint.id] = self.jira.sprint_issues(sprint.id, self.rules["jira"])
+        return cache[sprint.id]
+
+    def carry_findings(self):
+        """Items kept in the sprint for too many sprints in a row. A closed sprint that cannot be read is reported in `problems`, never hidden."""
+        limit = (self.rules.get("sprint") or {}).get("max_carry_count")
+        if not limit or not self.sprint:
+            return []
+        try:
+            closed = self.jira.sprints(self.board, "closed")[-limit:]
+            previous = [self.closed_issues(s) for s in reversed(closed)]
+        except Exception as e:  # noqa: BLE001
+            self.problems.append("carry-over: " + safe_error(e))
+            return []
+        return checks.check_carry_over(self.sprint, self.issues, previous, self.rules, self.today)
 
     def planning_findings(self):
         if not self.sprint:
@@ -159,7 +180,8 @@ class Context:
         if not self.sprint:
             return []
         return (checks.check_daily(self.sprint, self.issues, self.rules, self.now) + checks.check_subtasks(self.issues, self.rules, self.today)
-                + checks.check_open_defects(self.sprint, self.issues, self.rules, self.today))
+                + checks.check_open_defects(self.sprint, self.issues, self.rules, self.today)
+                + checks.check_scope_added(self.sprint, self.issues, self.rules, self.today) + self.carry_findings())
 
     def versions(self):
         if getattr(self, "_versions", None) is None:
@@ -241,6 +263,31 @@ def planning_items(ctx: Context) -> list[dict]:
     return items
 
 
+def start_summary_items(ctx: Context) -> list[dict]:
+    """One message when a sprint starts: how many items fail each readiness check, with the keys. Rule: planning.summary_on_start (enabled, only_failures).
+    It is built on the day the sprint starts (or within trigger_window_days, in case a run was missed) and posted once per sprint."""
+    cfg = (ctx.rules.get("planning") or {}).get("summary_on_start") or {}
+    s = ctx.sprint
+    if not cfg.get("enabled") or not s or not s.start:
+        return []
+    window = (ctx.rules["schedule"]["jobs"].get("sprint_start_summary") or {}).get("trigger_window_days", 1)
+    if not (ctx.preview or 0 <= (ctx.today - s.start.date()).days <= window):
+        return []
+    found = [f for f in checks.check_planning(s, ctx.issues, ctx.velocity, ctx.rules, ctx.today)
+             if not f.waived and (f.severity == "fail" or (not cfg.get("only_failures", True) and f.severity == "warn"))]
+    if not found:
+        return []
+    by_rule: dict[str, list] = {}
+    for f in found:
+        by_rule.setdefault(f.rule, []).append(f)
+    rows = [[label(rule), len(fs), keys_cell(sorted({f.issue_key for f in fs if f.issue_key}), 6) or "the sprint as a whole"] for rule, fs in
+            sorted(by_rule.items(), key=lambda kv: -len(kv[1]))]
+    every = sorted({f.issue_key for f in found if f.issue_key})
+    return [{"job": "sprint_start_summary", "key": f"{s.id}:start", "title": f"Sprint started: {s.name}", "columns": ["Check", "Items", "Keys"], "row": None,
+             "text": f"{len(ctx.issues)} items in the sprint; {len(every)} fail at least one readiness check. Each row is one check, with the items that fail it.",
+             "rows_table": rows, "widths": [4, 1, 6], "actions": jira_action(every, "items failing readiness")}]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -250,6 +297,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
                  "actions": releases_action(ctx.project)} for v, f in ctx.overdue()]
     if job == "sprint_planning_compliance":
         return planning_items(ctx)
+    if job == "sprint_start_summary":
+        return start_summary_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []
