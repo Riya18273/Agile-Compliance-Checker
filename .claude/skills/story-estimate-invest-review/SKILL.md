@@ -5,7 +5,9 @@ description: When a sprint starts, review each story in it for a story point est
 
 # Story Estimate and INVEST Review
 
-Status: **designed, not built yet.** Build the INVEST part from code first, test it on one story, then add the estimate comparison and the Claude parts. See "Test plan".
+Status:
+- **Built (9 Dec 2026):** the INVEST gaps from code (Independent, Estimable, Small, Testable), the card, and `--key` to review one story. Tested with fake data, and dry-run on one real story (M5R-8903): the card showed "Testable: 0 acceptance criteria, 2 needed". It has not been posted to Teams yet.
+- **Not built:** the suggested points from similar finished stories, and the Claude parts (Negotiable, Valuable, a second opinion on the points). The card therefore has no "Points suggested" column yet.
 
 The team estimates and the team decides. This skill gives a second opinion with its evidence, and says "not enough information" instead of guessing.
 
@@ -13,15 +15,15 @@ The team estimates and the team decides. This skill gives a second opinion with 
 ```
 python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs estimate_review [--key <ISSUE>] [--preview] [--apply]
 ```
-`--key` limits a run to one story. Code will live in `agent/estimate_review.py` (the comparison and the INVEST checks) and `estimate_review_items` in `agent/runner.py` (the card). The Claude part uses `agent/llm.py`, shared with the acceptance criteria drafter. Dry run by default. A real run builds the card only on the day the sprint starts (and the day after, if a run was missed) and posts it once per sprint.
+`--key` limits a run to one story. Code: `agent/estimate_review.py` (the INVEST checks; the comparison will be added here) and `estimate_review_items` in `agent/runner.py` (the card). The Claude part uses `agent/llm.py`, shared with the acceptance criteria drafter. Dry run by default. A real run builds the card only on the day the sprint starts (and the day after, if a run was missed) and posts it once per sprint.
 
 ## Inputs
 - Team (selects `rules/<team>.yaml`), board id, project key, optionally one issue key.
 - Rules, new block `estimate_review:` (all numbers are data):
-  - `trigger_window_days` (1), `channel` (daily), `max_rows` (10).
-  - `history_sprints` (how many closed sprints to compare against, 6), `min_comparables` (3), `steps_apart_to_flag` (2: how many steps on the point scale the suggestion must differ to be shown).
+  - Built: `estimate_review.max_rows` (10), `estimate_review.invest` (a switch per letter), and in `schedule.jobs.estimate_review` the channel (daily), `max_posts` (1) and `trigger_window_days` (1).
+  - Not built yet: `history_sprints` (how many closed sprints to compare against, 6), `min_comparables` (3), `steps_apart_to_flag` (2: how many steps on the point scale the suggestion must differ to be shown).
   - `invest:` one switch per letter (`independent`, `negotiable`, `valuable`, `estimable`, `small`, `testable`), `llm_checks` (negotiable and valuable, off until the Claude API is in use).
-- Also read: `story.estimate_scale` (the point scale), `story.split_threshold` (the size above which a story must be split), the Definition of Ready (`min` criteria) and `release_planning.dependency_link_types`.
+- Also read: `story.point_scale` (the point scale), `story.split_threshold` (the size above which a story must be split), the Definition of Ready (`min` criteria) and `release_planning.dependency_link_types`.
 - Environment: the Jira read variables. `ANTHROPIC_API_KEY` only for the Claude parts.
 
 ## Steps
@@ -42,10 +44,17 @@ python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs estima
 7. **Post once per sprint** to the channel in the rules, with a button that opens the listed stories in Jira. Nothing is written to Jira or Confluence.
 
 ## Output layout
+Built now (the Key cell is a link and the INVEST gaps cell is highlighted in red):
+
+| Key | Title | Points now | INVEST gaps | Why |
+|---|---|---|---|---|
+| M5R-130 | Add currency filter | 5 | Independent, Testable | Blocked by M5R-118, which is not done; 1 acceptance criteria, 2 needed |
+
+Planned, once the comparison is built, with the extra column:
+
 | Key | Points now | Points suggested | INVEST gaps | Remarks |
 |---|---|---|---|---|
-| M5R-123 | 2 | 8 | Small | 3 similar finished stories at 8, 8 and 13 points (median 8). Above the split threshold? No |
-| M5R-130 | 5 | not enough similar stories | Testable, Independent | 1 criterion (2 needed). Blocked by M5R-118, which is not done |
+| M5R-123 | 2 | 8 | Small | 3 similar finished stories at 8, 8 and 13 points (median 8) |
 
 ## Rules
 - Code does the INVEST checks that can be code, finds the comparable stories and picks the suggestion. Claude judges only what code cannot, and only when switched on.
@@ -58,7 +67,7 @@ python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs estima
 
 ## Test plan (one story at a time)
 1. **Unit tests with a fake Jira:** each INVEST gap on its own, the suggestion with 0, 2 and 3 or more comparables, the flag threshold in steps, a story with nothing to show is not listed.
-2. **Dry run with `--key` on one real story** from the current sprint: check each gap and the remark against the story in Jira. A person confirms the gaps are right.
+2. **Dry run with `--key` on one real story** from the current sprint (done for M5R-8903): check each gap and the remark against the story in Jira. A person confirms the gaps are right.
 3. **Preview that one story's card** (`--preview --apply`, test channel or the Daily channel once) and read how it looks.
 4. **A whole sprint, dry run**, then the real post on the next sprint start.
 5. Add the Claude checks last, on one story, after the shared Claude wrapper exists.

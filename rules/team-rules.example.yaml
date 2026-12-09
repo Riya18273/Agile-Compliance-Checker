@@ -164,6 +164,10 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    estimate_review:         # built 9 Dec: on the day a sprint starts, the stories with an INVEST gap that code can find
+      channel: daily
+      max_posts: 1
+      trigger_window_days: 1   # also posts if the run on the start day was missed
     retro_pending:           # built 9 Dec: 'Retro is pending' daily to the Daily channel, within 8 days of a completed sprint, until a retro page exists or it is dismissed
       channel: daily
       every_days: 1
@@ -237,6 +241,13 @@ mom_tracker:                 # built 9 Dec: the open action items in the minutes
     Retro: [Retrospective, Retro]
   lookback_days: 90          # meetings older than this are not listed (a plain bullet has no tick box, so this is when it drops off)
   max_rows_per_category: 8   # rows listed in the card; the rest are counted
+estimate_review:             # built 9 Dec: the INVEST part of the story review (agent/estimate_review.py). Negotiable and Valuable need Claude: not built
+  max_rows: 10               # rows listed in the card; the button opens all the stories in Jira
+  invest:                    # each letter can be switched off
+    independent: true        # a blocking issue is not done
+    estimable: true          # no points, or points not on the agreed scale
+    small: true              # points above the split threshold
+    testable: true           # fewer acceptance criteria than the Definition of Ready asks for
 confluence_writes:           # built: agent/confluence_writer.py, python -m agent.cli confluence-publish (dry run unless --apply)
   space: TCOM               # test space TCOM, confirmed by the team. Never the production space M5R
   refresh_pages: [Overdue releases, "Release plan *"]   # the only pages the refresh may update, as a new version each

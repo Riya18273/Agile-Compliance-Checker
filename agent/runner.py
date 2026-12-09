@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "retro_pending", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "estimate_review", "retro_pending", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -30,7 +30,8 @@ LABELS = {
     "sprint_closed_early": "Sprint completed early", "duplicate_title": "Duplicate title", "patch_before_base": "Patch dated before its base release",
     "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
     "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started", "added_after_start_counts": "Added after the sprint started (counts)",
-    "carried_over_too_long": "Carried over too many sprints", "worklog_under_capacity": "Time logged under capacity", "worklog_over_capacity": "Time logged over capacity",
+    "carried_over_too_long": "Carried over too many sprints", "invest_independent": "Independent", "invest_estimable": "Estimable", "invest_small": "Small", "invest_testable": "Testable",
+    "worklog_under_capacity": "Time logged under capacity", "worklog_over_capacity": "Time logged over capacity",
     "worklog_within_capacity": "Time logged within capacity", "worklog_capacity_unset": "Capacity not set", 
 }
 
@@ -116,6 +117,7 @@ class Context:
         self.state: dict = {}              # the post counters, so a job knows which items already started their ladder
         self.preview = False
         self.plan_info = None              # set by the release_plan job: the plan the page is built from
+        self.only_key = None               # limit a story review to one issue (testing one story at a time)
         self.notes: list[str] = []         # facts that belong in the dry-run report but not in the card
         self.team = ""                    # the team name, for the dismiss command shown in a reminder
         self.dismissed = None              # the dismissed reminders (replaceable in tests)
@@ -454,6 +456,41 @@ def retro_items(ctx: Context) -> list[dict]:
              "actions": [{"title": "Open the minutes of meeting", "url": url}] if url else []}]
 
 
+def estimate_review_items(ctx: Context) -> list[dict]:
+    """Story review on the day a sprint starts: the INVEST gaps that code can find (Independent, Estimable, Small, Testable), one row per story with a gap.
+    Built on the day the sprint started (or within trigger_window_days, if a run was missed); a preview, or a run limited to one story with --key, ignores
+    that window. Posted once per sprint. Rules: estimate_review.*. Advisory: nothing changes in Jira. Negotiable and Valuable are not checked (they need Claude)."""
+    from . import estimate_review
+    s = ctx.sprint
+    if not s or not s.start:
+        return []
+    window = (ctx.rules["schedule"]["jobs"].get("estimate_review") or {}).get("trigger_window_days", 1)
+    if not (ctx.preview or ctx.only_key or 0 <= (ctx.today - s.start.date()).days <= window):
+        return []
+    issues = ctx.issues
+    if ctx.only_key:
+        issues = [i for i in issues if i.key == ctx.only_key]
+        if not issues:
+            ctx.problems.append(f"Story review: {ctx.only_key} is not in the active sprint '{s.name}'")
+            return []
+    checked = len(checks.work_items(issues, ctx.rules))
+    by_story = estimate_review.gaps_by_story(estimate_review.invest_findings(issues, ctx.rules, ctx.today))
+    cap = (ctx.rules.get("estimate_review") or {}).get("max_rows", 10)
+    titles = {i.key: i for i in issues}
+    key = f"{s.id}:invest" + (f":{ctx.only_key}" if ctx.only_key else "")
+    title = f"Story review at sprint start: {s.name}"
+    if not by_story:
+        return [{"job": "estimate_review", "key": key, "title": title, "columns": [], "row": None, "rows_table": [],
+                 "text": f"{checked} stories checked for Independent, Estimable, Small and Testable: no gaps found."}]
+    rows = [[md_link(k), titles[k].summary[:45], f"{titles[k].points:g}" if titles[k].points is not None else "none",
+             "!!" + ", ".join(label(f.rule) for f in fs), "; ".join(f.evidence for f in fs)] for k, fs in by_story.items() if k in titles][:cap]
+    text = (f"{len(by_story)} of {checked} stories have at least one INVEST gap. Independent, Estimable, Small and Testable are checked from the data; Negotiable and "
+            "Valuable are not checked. A proposal for the team to discuss: nothing changes in Jira."
+            + (f" The first {cap} are listed; the button opens all of them." if len(by_story) > cap else ""))
+    return [{"job": "estimate_review", "key": key, "title": title, "columns": ["Key", "Title", "Points now", "INVEST gaps", "Why"], "row": None, "text": text,
+             "rows_table": rows, "widths": [2, 4, 1, 3, 6], "actions": jira_action(list(by_story), "stories with INVEST gaps")}]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -473,6 +510,8 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return mom_items(ctx)
     if job == "retro_pending":
         return retro_items(ctx)
+    if job == "estimate_review":
+        return estimate_review_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []

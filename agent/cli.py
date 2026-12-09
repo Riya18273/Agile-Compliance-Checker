@@ -386,6 +386,7 @@ def run_runner(a) -> None:
     ctx = runner.Context(JiraClient(), rules, a.board, a.project, today, now)
     ctx.preview = a.preview
     ctx.team = a.team
+    ctx.only_key = getattr(a, "key", None)
     ctx.state = teams_sender.load_state() if not a.preview else {}
     for job in [j for j in wanted if j not in runner.NOT_BUILT]:
         try:
@@ -559,6 +560,7 @@ def main() -> None:
     rn.add_argument("--project", required=True, help="Jira project key")
     rn.add_argument("--jobs", help="comma list; default: every built job")
     rn.add_argument("--date", help="treat this day as today (YYYY-MM-DD)")
+    rn.add_argument("--key", help="limit the story review to one issue (testing one story at a time)")
     rn.add_argument("--preview", action="store_true", help="post each skill's real content once, marked as a preview, without touching the counters")
     rn.add_argument("--apply", action="store_true", help="really post (default: dry run)")
     hb = sub.add_parser("heartbeat", help="alert the Escalation channel if no run is recorded today (dry run unless --apply)")
