@@ -164,6 +164,17 @@ schedule:                    # Rulebook answers of 7 Dec. Built: the per-channel
     data_quality:            # built 8 Dec as a default: how complete the sprint items are, once a week
       channel: weekly
       every_days: 7
+    sla_breach_watch:        # built 11 Dec: open service desk tickets (Incident Request, Service Request, Query) whose Jira SLA has breached
+      enabled: false           # switched off for the scheduled run until it is tested on live tickets; --jobs sla_breach_watch still runs it
+      channel: daily
+      max_posts: 5             # daily, until the ticket is closed
+      escalation: {channel: escalation, every_days: 2, max_posts: 4}
+      max_rows: 10
+    closed_ticket_open_link: # built 11 Dec: service desk tickets closed while the linked Bug, Technical Task or Technical Query is not done
+      enabled: false
+      channel: weekly
+      every_days: 7
+      max_rows: 10
     estimate_review:         # built 9 Dec: on the day a sprint starts, the stories with an INVEST gap that code can find
       enabled: false           # switched off for the scheduled run until the team wants it; --jobs estimate_review still runs it
       channel: daily
@@ -249,6 +260,20 @@ estimate_review:             # built 9 Dec: the INVEST part of the story review 
     estimable: true          # no points, or points not on the agreed scale
     small: true              # points above the split threshold
     testable: true           # fewer acceptance criteria than the Definition of Ready asks for
+service_desk:                # built 11 Dec: the service desk watch (agent/service_desk.py). Values checked read-only on the live site
+  projects: [MFSD, DOSD]     # the service desk projects (MobiFin Support Board, Digital Onboarding Service Desk)
+  types: [Incident Request, Service Request, Query]
+  sla_fields:                # Jira Service Management SLA fields: the running clock is read from each
+    - {field: customfield_10081, name: Time to resolution}
+    - {field: customfield_10136, name: Time to first response}
+    - {field: customfield_10105, name: Time to restore}
+  at_risk_pct: 20            # a clock with less than this share of its goal left is listed as nearly out of time
+  pairs:                     # the support ticket type and the development ticket type linked to it (any link type)
+    Incident Request: Bug
+    Service Request: Technical Task
+    Query: Technical Query
+  closed_lookback_days: 30   # only tickets closed within this window are checked for an open linked ticket
+  max_rows: 10
 confluence_writes:           # built: agent/confluence_writer.py, python -m agent.cli confluence-publish (dry run unless --apply)
   space: TCOM               # test space TCOM, confirmed by the team. Never the production space M5R
   refresh_pages: [Overdue releases, "Release plan *"]   # the only pages the refresh may update, as a new version each

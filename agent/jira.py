@@ -177,6 +177,20 @@ class JiraClient:
         raw = self._paged(f"/rest/agile/1.0/board/{board_id}/backlog", "issues", {"fields": ",".join(fields), "jql": jql})
         return [normalise_issue(r, jira_cfg) for r in islice(raw, limit)]
 
+    def search(self, jql: str, fields: list[str], limit: int = 300) -> list[dict]:
+        """Raw issues for a JQL search, in the JQL's order, at most `limit`. Read only (a GET)."""
+        out, token = [], None
+        while len(out) < limit:
+            params = {"jql": jql, "fields": ",".join(fields), "maxResults": min(100, limit - len(out))}
+            if token:
+                params["nextPageToken"] = token
+            page = self._get("/rest/api/3/search/jql", params)
+            out += page.get("issues", [])
+            token = page.get("nextPageToken")
+            if not token or not page.get("issues"):
+                break
+        return out
+
     def sprint_issues(self, sprint_id: int, jira_cfg: dict) -> list[Issue]:
         fields = ["summary", "issuetype", "status", "assignee", "description", "labels", "updated", "issuelinks",
                   "parent", "fixVersions", "components", "timespent", "worklog", "subtasks", "created", "aggregatetimespent", jira_cfg["story_points_field"]]

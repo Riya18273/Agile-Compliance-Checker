@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from . import checks
 from .confluence_pages import jira_releases_url, jira_search_url, jira_url, jira_version_url
 
-SUPPORTED = ["hygiene_watch", "estimate_review", "retro_pending", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
+SUPPORTED = ["hygiene_watch", "sla_breach_watch", "closed_ticket_open_link", "estimate_review", "retro_pending", "mom_action_tracker", "sprint_start_summary", "worklog_vs_capacity", "sprint_metrics", "daily_scrum_updates", "sprint_planning_compliance", "sprint_closure_watch", "overdue_release", "release_documents", "release_plan", "weekly_summary", "data_quality"]
 NOT_BUILT = ["prd_to_story"]
 GROUPS = [("open", "Open (not started)", "new"), ("in_progress", "In progress", "indeterminate"), ("done", "Done", "done")]
 
@@ -31,6 +31,7 @@ LABELS = {
     "subtask_unassigned": "Sub-task without an assignee", "subtask_done_without_time": "Sub-task done without time logged",
     "open_defect_at_sprint_end": "Open defect at sprint end", "scope_added_after_start": "Added after the sprint started", "added_after_start_counts": "Added after the sprint started (counts)",
     "carried_over_too_long": "Carried over too many sprints", "invest_independent": "Independent", "invest_estimable": "Estimable", "invest_small": "Small", "invest_testable": "Testable",
+    "sla_breached": "SLA elapsed", "sla_at_risk": "SLA nearly out of time", "closed_with_open_link": "Closed with the linked ticket still open",
     "worklog_under_capacity": "Time logged under capacity", "worklog_over_capacity": "Time logged over capacity",
     "worklog_within_capacity": "Time logged within capacity", "worklog_capacity_unset": "Capacity not set", 
 }
@@ -123,9 +124,19 @@ class Context:
         self.dismissed = None              # the dismissed reminders (replaceable in tests)
         self.mom_source = None             # a function returning the meeting pages (replaceable in tests)
         self.user_name = None              # a function from an account id to a display name (replaceable in tests)
+        self._sd = {}                      # service desk tickets already read, by open or closed
         self._sprint = False
         self._issues = None
         self._velocity = False
+
+    def service_desk(self, closed: bool) -> list:
+        """The service desk tickets (open, or closed within the look-back window), read once. --key limits the search to one ticket. Read only."""
+        from . import service_desk
+        if closed not in self._sd:
+            cfg = service_desk.config(self.rules)
+            raw = self.jira.search(service_desk.jql(cfg, closed, self.today, self.only_key), service_desk.fields(cfg))
+            self._sd[closed] = [service_desk.parse_ticket(r, cfg) for r in raw]
+        return self._sd[closed]
 
     @property
     def sprint(self):
@@ -491,6 +502,57 @@ def estimate_review_items(ctx: Context) -> list[dict]:
              "rows_table": rows, "widths": [2, 4, 1, 3, 6], "actions": jira_action(list(by_story), "stories with INVEST gaps")}]
 
 
+def _dev_cell(links: list[dict]) -> str:
+    return ", ".join(f"{md_link(l['key'])} ({l['issue_type']}, {l['status']})" for l in links) or "none"
+
+
+def sla_items(ctx: Context) -> list[dict]:
+    """Open service desk tickets (Incident Request, Service Request, Query) whose Jira SLA clock has breached, or is nearly out of time. One row per ticket,
+    repeated daily until the ticket is closed, then escalated by the ladder in schedule.jobs.sla_breach_watch. Read only: the numbers are Jira's own SLA clock.
+    A ticket dismissed with the dismiss command is left out. When nothing is breached no card is built: the run report says how many tickets were checked."""
+    from . import dismiss, service_desk
+    cfg = service_desk.config(ctx.rules)
+    tickets = ctx.service_desk(closed=False)
+    rows = service_desk.sla_rows(tickets, cfg)
+    state = ctx.dismissed if ctx.dismissed is not None else dismiss.load()
+    if not ctx.preview:
+        rows = [r for r in rows if not dismiss.is_dismissed(state, f"sla_breach_watch:{r['ticket'].key}")]
+    ctx.notes.append(f"SLA watch: {len(tickets)} open service desk tickets checked, {sum(1 for r in rows if r['breached'])} with a breached SLA, "
+                     f"{sum(1 for r in rows if not r['breached'])} nearly out of time" + (f". To dismiss one: {dismiss.command(ctx.team, 'sla_breach_watch:' + rows[0]['ticket'].key)}" if rows else ""))
+    cap = (ctx.rules["schedule"]["jobs"].get("sla_breach_watch") or {}).get("max_rows") or cfg["max_rows"]
+    shown, items = rows[:cap], []
+    text = (f"Open service desk tickets with an elapsed or nearly elapsed SLA (Jira's own SLA clock): {len(rows)}. Each row repeats daily until the ticket is closed, "
+            "then goes to Escalation." + (f" The first {cap} are listed; the button opens all of them." if len(rows) > cap else ""))
+    for r in shown:
+        t = r["ticket"]
+        late, risk = r["breached"], r["at_risk"]
+        sla_cell = "; ".join(["!!" + service_desk.sla_evidence(s).split(":")[0] + " (elapsed)" for s in late] + [s.name + " (nearly out of time)" for s in risk])
+        over_cell = "; ".join([f"{service_desk.hours(-s.remaining_h if s.remaining_h is not None else None)} over the {service_desk.hours(s.goal_h)} goal" for s in late]
+                              + [f"{service_desk.hours(s.remaining_h)} left" for s in risk])
+        items.append({"job": "sla_breach_watch", "key": f"{t.key}:sla", "title": "SLA elapsed, ticket not closed",
+                      "columns": ["Key", "Type", "Priority", "Status", "SLA", "Time", "Linked development ticket"], "widths": [2, 2, 1, 2, 3, 3, 4],
+                      "row": [md_link(t.key), t.type, t.priority or "none", t.status, sla_cell, over_cell, _dev_cell(r["dev"])], "text": text,
+                      "actions": jira_action([r["ticket"].key for r in rows], "items with an elapsed SLA")})
+    return items
+
+
+def closed_link_items(ctx: Context) -> list[dict]:
+    """Service desk tickets closed within the look-back window while the linked development ticket (Incident Request to Bug, Service Request to Technical Task,
+    Query to Technical Query) is not done. One row per ticket, weekly until the development ticket is done. Read only."""
+    from . import service_desk
+    cfg = service_desk.config(ctx.rules)
+    rows = service_desk.closed_rows(ctx.service_desk(closed=True), cfg, ctx.today)
+    ctx.notes.append(f"Closed with an open linked ticket: {len(rows)} service desk tickets closed in the last {cfg['closed_lookback_days']} days")
+    cap = (ctx.rules["schedule"]["jobs"].get("closed_ticket_open_link") or {}).get("max_rows") or cfg["max_rows"]
+    text = (f"Service desk tickets closed while the linked development ticket is still open: {len(rows)}. Some close correctly without it: this is a prompt to look. Each row repeats weekly until the development ticket is done."
+            + (f" The first {cap} are listed; the button opens all of them." if len(rows) > cap else ""))
+    return [{"job": "closed_ticket_open_link", "key": f"{r['ticket'].key}:closed_open_link", "title": "Closed with the linked ticket still open",
+             "columns": ["Key", "Type", "Closed on", "Linked ticket", "Its status"], "widths": [2, 2, 2, 3, 3],
+             "row": [md_link(r["ticket"].key), r["ticket"].type, f"{r['ticket'].closed:%d %b %Y}",
+                     ", ".join(f"{md_link(l['key'])} ({l['issue_type']})" for l in r["open"]), "!!" + ", ".join(l["status"] for l in r["open"])],
+             "text": text, "actions": jira_action([x["ticket"].key for x in rows], "items closed with an open linked ticket")} for r in rows[:cap]]
+
+
 def build_items(job: str, ctx: Context) -> list[dict]:
     jobs = ctx.rules["schedule"]["jobs"]
     if job == "overdue_release":
@@ -512,6 +574,10 @@ def build_items(job: str, ctx: Context) -> list[dict]:
         return retro_items(ctx)
     if job == "estimate_review":
         return estimate_review_items(ctx)
+    if job == "sla_breach_watch":
+        return sla_items(ctx)
+    if job == "closed_ticket_open_link":
+        return closed_link_items(ctx)
     if job == "daily_scrum_updates":
         if not ctx.sprint:
             return []

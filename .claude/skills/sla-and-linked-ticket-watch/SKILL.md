@@ -5,17 +5,21 @@ description: Watch the service desk projects in Jira (Incident Request, Service 
 
 # SLA and Linked Ticket Watch
 
-Status: **designed, not built yet.** Read-only: it writes nothing to Jira. The Jira fields and link types below were read from the live site on 11 Dec 2026 (read-only). Build and test it one ticket at a time (see "Test plan").
+Status (11 Dec 2026):
+- **Built** as two jobs, `sla_breach_watch` and `closed_ticket_open_link`, with their cards, rules and 15 unit tests. Read-only: it writes nothing to Jira.
+- **Dry-run on live data, nothing posted:** `--key DOSD-135` listed it (435 h over the 480 h goal); the whole run found 10 of 97 open tickets with a breached SLA, and 7 tickets closed in the last 30 days with the linked Bug or Technical Task still open.
+- **Switched off for the scheduled run** (`enabled: false` in the rules) until each card has been previewed and the team has confirmed the rows. `--jobs <job>` still runs it by hand.
+- The Jira fields and link types below were read from the live site on 11 Dec 2026 (read-only).
 
-Two lists, one job:
-1. **SLA elapsed, ticket not closed.** The service desk ticket is still open and a Jira SLA clock on it has breached.
-2. **Closed, but the linked development ticket is not.** The support ticket was closed while the Bug, Technical Task or Technical Query that it is linked to is still open.
+Two lists, two jobs (each has its own card, channel and ladder):
+1. **SLA elapsed, ticket not closed** (`sla_breach_watch`). The service desk ticket is still open and a Jira SLA clock on it has breached.
+2. **Closed, but the linked development ticket is not** (`closed_ticket_open_link`). The support ticket was closed while the Bug, Technical Task or Technical Query that it is linked to is still open.
 
 ## How it will run
 ```
-python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs service_desk_watch [--key <ISSUE>] [--preview] [--apply]
+python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs sla_breach_watch,closed_ticket_open_link [--key <ISSUE>] [--preview] [--apply]
 ```
-Code will live in `agent/service_desk.py` (pure functions) and `service_desk_items` in `agent/runner.py` (the two cards). `--key` limits a run to one ticket. Dry run unless `--apply`. A new `Context` reader fetches the service desk issues; the existing Jira client is used with GET requests only.
+Code: `agent/service_desk.py` (pure functions), `sla_items` and `closed_link_items` in `agent/runner.py` (the cards), `JiraClient.search` (a GET search), `Context.service_desk`. `--key` limits a run to one ticket. Dry run unless `--apply`. `--preview --apply` posts each card once, marked as a preview.
 
 ## What the live data looks like (checked 11 Dec 2026)
 - **Service desk projects:** MFSD (MobiFin Support Board) and DOSD (Digital Onboarding Service Desk). Their types: Incident Request, Service Request, Query, plus Environment Incident Request and Post-Incident review.
@@ -30,8 +34,8 @@ Code will live in `agent/service_desk.py` (pure functions) and `service_desk_ite
   - `projects` (`[MFSD, DOSD]`), `types` (`[Incident Request, Service Request, Query]`).
   - `sla_fields` (a list of `{field: customfield_10081, name: Time to resolution}` and the two others) and `at_risk_pct` (warn when the remaining time is under this share of the goal, 20).
   - `pairs`: `Incident Request: Bug`, `Service Request: Technical Task`, `Query: Technical Query`. The development ticket counts at the end of any link type.
-  - `closed_lookback_days` (30: only tickets closed within this window are checked, so old history does not flood the card), `max_rows` (10), `channel` (daily) and the ladder in `schedule.jobs.service_desk_watch`.
-  - `missing_linked_ticket` (off by default, see "Options").
+  - `closed_lookback_days` (30: only tickets closed within this window are checked, so old history does not flood the card) and `max_rows` (10).
+  - The ladders in `schedule.jobs`: `sla_breach_watch` (Daily, 5 posts, then Escalation every 2 days, 4 times) and `closed_ticket_open_link` (Weekly, every 7 days until the development ticket is done). Both have `enabled: false` for now.
 - Environment: the Jira read variables only.
 
 ## Steps
@@ -42,21 +46,23 @@ Code will live in `agent/service_desk.py` (pure functions) and `service_desk_ite
 5. **Build two cards.** Each is a table with the key as a link, no people. Breached rows are highlighted.
    - SLA card: Key, Type, Priority, Status, SLA, Over the goal by, Linked dev ticket.
    - Closed-with-open-ticket card: Key, Type, Closed on, Linked ticket, its status.
-   If a list is empty, the card says so ("No tickets with an elapsed SLA"), so silence is never mistaken for a failed run.
-6. **Post to the channel** in the rules. The SLA list repeats daily until the ticket is closed, then escalates by the ladder (for example 5 daily posts, then Escalation every 2 days), like the other jobs. The closed-with-open-ticket list is posted weekly. A ticket stops appearing once it is closed (list 1) or once its development ticket is done (list 2), or when it is dismissed with `python -m agent.cli dismiss`.
+   If a list is empty no card is built (a daily "all clear" card would repeat and escalate). The run report says how many tickets were checked, so silence is never mistaken for a failed run.
+6. **Post to the channel** in the rules. The SLA list repeats daily until the ticket is closed, then escalates by the ladder (for example 5 daily posts, then Escalation every 2 days), like the other jobs. The closed-with-open-ticket list is posted weekly. A ticket stops appearing once it is closed (list 1) or once its development ticket is done (list 2). A ticket in list 1 can be dismissed with `python -m agent.cli dismiss --team <team> --key sla_breach_watch:<TICKET>`; the run report prints the command.
 
 ## Output layout
 SLA card (the Status and SLA cells of a breached row are highlighted):
 
-| Key | Type | Priority | Status | SLA | Over the goal by | Linked dev ticket |
+| Key | Type | Priority | Status | SLA | Time | Linked development ticket |
 |---|---|---|---|---|---|---|
-| DOSD-135 | Incident Request | P4 | Open | Time to resolution (goal 480 h) | 435 h | none |
+| DOSD-135 | Incident Request | P4 | Open | Time to resolution (elapsed) | 435 h over the 480 h goal | none |
+
+A ticket can show several SLAs separated by `;` (resolution, first response, restore). The SLA cell of a breached clock is highlighted. A nearly-out-of-time clock reads "(nearly out of time)" with the hours left.
 
 Closed-with-open-ticket card:
 
 | Key | Type | Closed on | Linked ticket | Its status |
 |---|---|---|---|---|
-| MFSD-12400 | Incident Request | 8 Dec | MFSL4-210 (Bug) | In Progress |
+| MFSD-12072 | Incident Request | 30 Nov 2026 | MFSL4-2918 (Bug) | Waiting For Agent |
 
 ## Rules
 - Code reads the SLA state, matches the pairs and decides what is listed. The SLA state comes from Jira's own SLA clock; this skill never recalculates a deadline.
@@ -65,22 +71,24 @@ Closed-with-open-ticket card:
 - Team level: the card lists tickets. It never shows or ranks assignees or reporters.
 - Advisory: an elapsed SLA or a dangling Bug is a prompt to look, not a verdict. Some tickets close correctly without the development ticket.
 - Say what is unknown: a ticket without an SLA field value, a project the token cannot read. Never list it as breached or clean.
-- Privacy: only the key, type, priority, status and a short title. No ticket description or comments.
+- Privacy: only the key, type, priority, status, the SLA numbers and the linked ticket's key, type and status. No title, description, comments or people.
 
-## Options (off by default)
+## Options (not built)
 - `missing_linked_ticket`: an Incident Request (or Service Request, Query) open for more than N days with no linked development ticket at all.
 - The reverse: the development ticket is closed while the support ticket is still open.
 - Include Environment Incident Request and Post-Incident review types.
 
 ## Test plan (one ticket at a time)
 1. **Unit tests with fake Jira data:** breached, not breached, paused, at risk, no SLA value, a closed ticket with an open Bug, with a closed Bug, with no link, a link to a wrong type, the closed-lookback window, the empty card.
-2. **Dry run with `--key DOSD-135`** (open, breached, 915 h against a goal of 480 h): the SLA card should list it with 435 h over the goal. A person confirms against the ticket in Jira.
-3. **Dry run with `--key` on a closed ticket that has an open linked Bug**, found with a JQL search first. A person confirms the Bug is really open.
+2. **Dry run with `--key DOSD-135`** (open, breached, 915 h against a goal of 480 h): the card lists it with 435 h over the goal. **Done 11 Dec.** A person still confirms it against the ticket in Jira.
+3. **Dry run of the closed list**: it found 7 tickets, for example MFSD-12072 (Incident Request, closed 30 Nov) linked to MFSL4-2918 (Bug, status Waiting For Agent). **A person must confirm that "Waiting For Agent" really means the Bug is still open**: Jira counts it as not done, but the team may use that status differently.
 4. **Preview each card once** (`--preview --apply`) and read how it looks in the Daily channel.
 5. **The whole project, dry run**, then the real post, then the schedule.
 
 ## Not covered
 - Whether the SLA goals themselves are right: they come from Jira.
 - The business hours calendar: Jira's SLA clock already applies it.
+- An SLA that breached earlier and is now finished (a completed clock) on a ticket that is still open: only the running clock is read.
+- Open-but-effectively-finished tickets: a ticket whose status is not in the Done category (for example `In Production` on DOSD-44) is treated as open, so its SLA is still listed. The team should confirm which statuses mean finished.
 - Which person should act. The skill names tickets only.
 - A ticket moved between projects, or links made in the other direction by tooling outside Jira.
