@@ -136,6 +136,8 @@ class Context:
             cfg = service_desk.config(self.rules)
             raw = self.jira.search(service_desk.jql(cfg, closed, self.today, self.only_key), service_desk.fields(cfg))
             self._sd[closed] = [service_desk.parse_ticket(r, cfg) for r in raw]
+            if closed:      # the development tickets' resolution is not in the link object: one more read-only search
+                service_desk.resolve_links(lambda q, f, n: self.jira.search(q, f, n), self._sd[closed], cfg)
         return self._sd[closed]
 
     @property

@@ -7,7 +7,7 @@ description: Watch the service desk projects in Jira (Incident Request, Service 
 
 Status (11 Dec 2026):
 - **Built** as two jobs, `sla_breach_watch` and `closed_ticket_open_link`, with their cards, rules and 15 unit tests. Read-only: it writes nothing to Jira.
-- **Dry-run on live data, nothing posted:** `--key DOSD-135` listed it (435 h over the 480 h goal); the whole run found 10 of 97 open tickets with a breached SLA, and 7 tickets closed in the last 30 days with the linked Bug or Technical Task still open.
+- **Dry-run on live data, with the resolution rule:** `--key DOSD-135` listed it (435 h over the 480 h goal); the whole run found 10 of 136 open tickets with a breached SLA, and 8 tickets closed in the last 30 days with the linked Bug or Technical Task still without a resolution. The DOSD-135 card was previewed once to Daily and Escalation.
 - **Switched off for the scheduled run** (`enabled: false` in the rules) until each card has been previewed and the team has confirmed the rows. `--jobs <job>` still runs it by hand.
 - The Jira fields and link types below were read from the live site on 11 Dec 2026 (read-only).
 
@@ -20,6 +20,9 @@ Two lists, two jobs (each has its own card, channel and ladder):
 python -m agent.cli run --team <team> --board <id> --project <KEY> --jobs sla_breach_watch,closed_ticket_open_link [--key <ISSUE>] [--preview] [--apply]
 ```
 Code: `agent/service_desk.py` (pure functions), `sla_items` and `closed_link_items` in `agent/runner.py` (the cards), `JiraClient.search` (a GET search), `Context.service_desk`. `--key` limits a run to one ticket. Dry run unless `--apply`. `--preview --apply` posts each card once, marked as a preview.
+
+## When a ticket counts as open (decided by the team, 11 Dec 2026)
+A ticket is **open until its resolution is set**, whatever its status is called: "Waiting For Agent", "Dev. Done" or "In Production" without a resolution are still open. This applies to the service desk tickets and to the linked development tickets. The searches use `resolution is EMPTY` (open) and `resolution is not EMPTY AND resolutiondate >= <window>` (closed). The link object carries no resolution, so one extra read-only search (`key in (...)`) fetches it for the linked development tickets. If a ticket's resolution cannot be read, its status category stands in.
 
 ## What the live data looks like (checked 11 Dec 2026)
 - **Service desk projects:** MFSD (MobiFin Support Board) and DOSD (Digital Onboarding Service Desk). Their types: Incident Request, Service Request, Query, plus Environment Incident Request and Post-Incident review.
@@ -39,10 +42,10 @@ Code: `agent/service_desk.py` (pure functions), `sla_items` and `closed_link_ite
 - Environment: the Jira read variables only.
 
 ## Steps
-1. **Read the open tickets (Jira, read-only).** `project in (<projects>) AND issuetype in (<types>) AND statusCategory != Done`, with the status, priority, created date, links and the SLA fields.
+1. **Read the open tickets (Jira, read-only).** `project in (<projects>) AND issuetype in (<types>) AND resolution is EMPTY`, with the status, priority, created date, links and the SLA fields.
 2. **Find the elapsed SLAs (code).** For each ticket, each configured SLA whose running clock has `breached = true`. Evidence per row: the SLA name, the goal, the time elapsed, how long past the goal, and the breach time. A paused clock is shown as paused and flagged only if it is already breached. If remaining time is under `at_risk_pct` of the goal and the clock has not breached, the row is `at risk` (a warning, listed after the breached rows).
-3. **Read the closed tickets (Jira, read-only).** The same projects and types, `statusCategory = Done` and `resolutiondate` within `closed_lookback_days`, with the links.
-4. **Find the open development tickets (code).** For each closed ticket, each link whose other end is of the paired development type (`pairs`) and whose status category is not done. Evidence: both keys, the status of the development ticket and the date the support ticket was closed.
+3. **Read the closed tickets (Jira, read-only).** The same projects and types, with a resolution set and `resolutiondate` within `closed_lookback_days`, with the links.
+4. **Find the open development tickets (code).** For each closed ticket, each link whose other end is of the paired development type (`pairs`) and that has no resolution. Evidence: both keys, the status of the development ticket and the date the support ticket was closed.
 5. **Build two cards.** Each is a table with the key as a link, no people. Breached rows are highlighted.
    - SLA card: Key, Type, Priority, Status, SLA, Over the goal by, Linked dev ticket.
    - Closed-with-open-ticket card: Key, Type, Closed on, Linked ticket, its status.
@@ -81,7 +84,7 @@ Closed-with-open-ticket card:
 ## Test plan (one ticket at a time)
 1. **Unit tests with fake Jira data:** breached, not breached, paused, at risk, no SLA value, a closed ticket with an open Bug, with a closed Bug, with no link, a link to a wrong type, the closed-lookback window, the empty card.
 2. **Dry run with `--key DOSD-135`** (open, breached, 915 h against a goal of 480 h): the card lists it with 435 h over the goal. **Done 11 Dec.** A person still confirms it against the ticket in Jira.
-3. **Dry run of the closed list**: it found 7 tickets, for example MFSD-12072 (Incident Request, closed 30 Nov) linked to MFSL4-2918 (Bug, status Waiting For Agent). **A person must confirm that "Waiting For Agent" really means the Bug is still open**: Jira counts it as not done, but the team may use that status differently.
+3. **Dry run of the closed list**: it found 8 tickets, for example MFSD-12072 (Incident Request, closed 30 Nov) linked to MFSL4-2918 (Bug, status Waiting For Agent). The team confirmed (11 Dec) that "Waiting For Agent" means the Bug is still open: open until the resolution is set.
 4. **Preview each card once** (`--preview --apply`) and read how it looks in the Daily channel.
 5. **The whole project, dry run**, then the real post, then the schedule.
 
@@ -89,6 +92,6 @@ Closed-with-open-ticket card:
 - Whether the SLA goals themselves are right: they come from Jira.
 - The business hours calendar: Jira's SLA clock already applies it.
 - An SLA that breached earlier and is now finished (a completed clock) on a ticket that is still open: only the running clock is read.
-- Open-but-effectively-finished tickets: a ticket whose status is not in the Done category (for example `In Production` on DOSD-44) is treated as open, so its SLA is still listed. The team should confirm which statuses mean finished.
+- A ticket in a finished-looking status without a resolution counts as open (the team's rule), so its SLA is still listed. If the team wants such tickets left out, the fix is to set their resolution in Jira.
 - Which person should act. The skill names tickets only.
 - A ticket moved between projects, or links made in the other direction by tooling outside Jira.

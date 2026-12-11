@@ -31,7 +31,8 @@ def link(key, itype, cat="indeterminate", status="In Progress", ltype="Blocks", 
 
 def raw(key, itype="Incident Request", cat="indeterminate", status="Open", slas=None, links=None, changed="2026-12-01T10:00:00.000+0530", prio="P3"):
     f = {"summary": "s", "issuetype": {"name": itype}, "status": {"name": status, "statusCategory": {"key": cat}}, "priority": {"name": prio},
-         "created": "2026-09-01T10:00:00.000+0530", "issuelinks": links or [], "statuscategorychangedate": changed, "project": {"key": key.split("-")[0]}}
+         "created": "2026-09-01T10:00:00.000+0530", "issuelinks": links or [], "project": {"key": key.split("-")[0]},
+         "resolution": {"name": "Done"} if cat == "done" else None, "resolutiondate": changed if cat == "done" else None}
     f.update(slas or {})
     return {"key": key, "fields": f}
 
@@ -95,19 +96,53 @@ class ClosedTest(unittest.TestCase):
         o = service_desk.jql(CFG, False, TODAY, "D-1")
         self.assertIn('project in ("MFSD", "DOSD")', o)
         self.assertIn('issuetype in ("Incident Request", "Service Request", "Query")', o)
-        self.assertIn("statusCategory != Done", o)
+        self.assertIn("resolution is EMPTY", o)
         self.assertIn('key = "D-1"', o)
         c = service_desk.jql(CFG, True, TODAY)
-        self.assertIn('statusCategory = Done AND statusCategoryChangedDate >= "2026-11-11"', c)
+        self.assertIn('resolution is not EMPTY AND resolutiondate >= "2026-11-11"', c)
+
+
+class ResolutionTest(unittest.TestCase):
+    """The team's rule: a ticket is open until its resolution is set, whatever its status is called."""
+    def test_a_ticket_in_a_done_status_without_a_resolution_is_still_open_for_the_sla_list(self):
+        r = raw("D-1", cat="indeterminate", status="Waiting For Agent", slas={F_RES: clock(1, 5, True)})
+        self.assertEqual(len(service_desk.sla_rows(tickets(r), CFG)), 1)
+        r["fields"]["resolution"] = {"name": "Done"}
+        self.assertEqual(service_desk.sla_rows(tickets(r), CFG), [])
+
+    def test_a_linked_ticket_is_open_until_it_has_a_resolution(self):
+        self.assertTrue(service_desk.is_open_link({"status_category": "done", "resolved": False}))      # Closed-looking status, no resolution: open
+        self.assertFalse(service_desk.is_open_link({"status_category": "indeterminate", "resolved": True}))
+        self.assertTrue(service_desk.is_open_link({"status_category": "indeterminate", "resolved": None}))   # not looked up: the status category stands in
+        self.assertFalse(service_desk.is_open_link({"status_category": "done", "resolved": None}))
+
+    def test_resolve_links_reads_the_resolution_of_the_paired_development_tickets_only(self):
+        ts = tickets(raw("M-1", "Incident Request", "done", "Closed", links=[link("L-1", "Bug"), link("L-2", "Technical Task")]))
+        j = FakeJira(resolved={"L-1"})
+        service_desk.resolve_links(lambda q, f, n: j.search(q, f, n), ts, CFG)
+        self.assertEqual([(l["key"], l["resolved"]) for l in ts[0].links], [("L-1", True), ("L-2", None)])    # the Technical Task is not an incident's pair
+        self.assertEqual(len(j.queries), 1)
+        self.assertIn('"L-1"', j.queries[0])
+        self.assertNotIn("L-2", j.queries[0])
+
+    def test_the_closed_card_uses_the_resolution_not_the_status(self):
+        # L-1 has a done-looking status but no resolution (open); L-2 has an open-looking status but a resolution (closed)
+        j = FakeJira(closed_raw=[raw("M-1", "Incident Request", "done", "Closed", links=[link("L-1", "Bug", "done", "Closed")]),
+                                 raw("M-2", "Incident Request", "done", "Closed", links=[link("L-2", "Bug", "indeterminate", "Waiting For Agent")])], resolved={"L-2"})
+        items = runner.build_items("closed_ticket_open_link", ctx(j))
+        self.assertEqual([i["key"] for i in items], ["M-1:closed_open_link"])
 
 
 class FakeJira:
-    def __init__(self, open_raw=(), closed_raw=()):
-        self.open_raw, self.closed_raw, self.queries = list(open_raw), list(closed_raw), []
+    def __init__(self, open_raw=(), closed_raw=(), resolved=()):
+        self.open_raw, self.closed_raw, self.resolved, self.queries = list(open_raw), list(closed_raw), set(resolved), []
 
     def search(self, jql, fields, limit=300):
         self.queries.append(jql)
-        return self.closed_raw if "statusCategory = Done" in jql else self.open_raw
+        if jql.startswith("key in"):       # the resolution of the linked development tickets
+            import re
+            return [{"key": k, "fields": {"resolution": {"name": "Fixed"} if k in self.resolved else None}} for k in re.findall(r'"([A-Z0-9]+-\d+)"', jql)]
+        return self.closed_raw if "resolution is not EMPTY" in jql else self.open_raw
 
 
 def ctx(jira, preview=False, key=None, dismissed=None):

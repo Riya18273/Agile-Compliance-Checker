@@ -3,6 +3,7 @@
   2. Closed, but the linked development ticket is not: a support ticket closed while the Bug (for an incident), Technical Task (service request) or
      Technical Query (query) that it is linked to is still open. The pairs come from the rules; the link type does not matter (the live site uses Blocks,
      Problem/Incident and Relates for the three pairs).
+A ticket is open until its resolution is set (the team's rule: a status such as "Waiting For Agent" is still open); it is closed once it has a resolution.
 The SLA state is read from Jira's own SLA clock (ongoingCycle); a deadline is never recalculated here. No person is read or shown."""
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ DEFAULTS = {
     "closed_lookback_days": 30,
     "max_rows": 10,
 }
-BASE_FIELDS = ["summary", "issuetype", "status", "priority", "created", "issuelinks", "statuscategorychangedate", "project"]
+BASE_FIELDS = ["summary", "issuetype", "status", "priority", "created", "issuelinks", "resolution", "resolutiondate", "project"]
 
 
 @dataclass
@@ -41,13 +42,14 @@ class Ticket:
     key: str
     type: str
     status: str
-    status_category: str                 # new | indeterminate | done
+    status_category: str                 # new | indeterminate | done (shown for information: open or closed is decided by the resolution)
     priority: str
     project: str
     created: datetime | None
-    closed: datetime | None              # when the status category last changed (for a closed ticket: when it was closed)
+    closed: datetime | None              # the resolution date: when the ticket was closed
+    resolved: bool = False               # the resolution is set: the ticket is closed
     slas: list[Sla] = field(default_factory=list)
-    links: list[dict] = field(default_factory=list)   # {type, key, issue_type, status, status_category}
+    links: list[dict] = field(default_factory=list)   # {type, key, issue_type, status, status_category, resolved}; resolved is None until looked up
 
 
 def config(rules: dict) -> dict:
@@ -62,9 +64,9 @@ def jql(cfg: dict, closed: bool, today: date, key: str | None = None) -> str:
     """Open tickets (not done), or tickets closed within the look-back window. Read only: a search."""
     base = "project in (%s) AND issuetype in (%s)" % (", ".join(_q(p) for p in cfg["projects"]), ", ".join(_q(t) for t in cfg["types"]))
     if closed:
-        base += " AND statusCategory = Done AND statusCategoryChangedDate >= \"%s\"" % (today - timedelta(days=int(cfg["closed_lookback_days"]))).isoformat()
+        base += " AND resolution is not EMPTY AND resolutiondate >= \"%s\"" % (today - timedelta(days=int(cfg["closed_lookback_days"]))).isoformat()
     else:
-        base += " AND statusCategory != Done"
+        base += " AND resolution is EMPTY"
     if key:
         base += " AND key = %s" % _q(key)
     return base + " ORDER BY created ASC"
@@ -99,7 +101,7 @@ def parse_links(raw_links: list[dict]) -> list[dict]:
         f = o.get("fields") or {}
         st = f.get("status") or {}
         out.append({"type": (l.get("type") or {}).get("name", ""), "key": o["key"], "issue_type": (f.get("issuetype") or {}).get("name", ""),
-                    "status": st.get("name", ""), "status_category": (st.get("statusCategory") or {}).get("key", "")})
+                    "status": st.get("name", ""), "status_category": (st.get("statusCategory") or {}).get("key", ""), "resolved": None})
     return out
 
 
@@ -109,7 +111,7 @@ def parse_ticket(raw: dict, cfg: dict) -> Ticket:
     slas = [s for s in (parse_sla(c["name"], f.get(c["field"])) for c in cfg["sla_fields"]) if s]
     return Ticket(raw["key"], (f.get("issuetype") or {}).get("name", ""), st.get("name", ""), (st.get("statusCategory") or {}).get("key", ""),
                   (f.get("priority") or {}).get("name", ""), (f.get("project") or {}).get("key", raw["key"].split("-")[0]), parse_dt(f.get("created")),
-                  parse_dt(f.get("statuscategorychangedate")), slas, parse_links(f.get("issuelinks")))
+                  parse_dt(f.get("resolutiondate")), resolved=bool(f.get("resolution")), slas=slas, links=parse_links(f.get("issuelinks")))
 
 
 def paired_links(t: Ticket, cfg: dict) -> list[dict]:
@@ -118,13 +120,32 @@ def paired_links(t: Ticket, cfg: dict) -> list[dict]:
     return [l for l in t.links if want and l["issue_type"].lower() == want]
 
 
+def is_open_link(l: dict) -> bool:
+    """A linked ticket is open until its resolution is set. When the resolution was not looked up, its status category stands in."""
+    return (l["status_category"] != "done") if l.get("resolved") is None else not l["resolved"]
+
+
+def resolve_links(search, tickets: list[Ticket], cfg: dict) -> None:
+    """Fill in `resolved` on the paired development links: one read-only search per 100 linked tickets for their resolution. The Jira link object does not carry it.
+    A ticket the search does not return keeps resolved = None (the status category stands in)."""
+    keys = sorted({l["key"] for t in tickets for l in paired_links(t, cfg)})
+    found: dict[str, bool] = {}
+    for i in range(0, len(keys), 100):
+        for r in search("key in (%s)" % ", ".join(_q(k) for k in keys[i:i + 100]), ["resolution"], 100):
+            found[r["key"]] = bool((r.get("fields") or {}).get("resolution"))
+    for t in tickets:
+        for l in t.links:
+            if l["key"] in found:
+                l["resolved"] = found[l["key"]]
+
+
 def sla_rows(tickets: list[Ticket], cfg: dict) -> list[dict]:
     """Open tickets with a breached SLA first (the longest past the goal first), then those at risk. Each row: ticket, breached SLAs, at-risk SLAs, development links.
     A paused clock that has not breached is left alone. A ticket with no running SLA clock is not listed (unknown is not a breach)."""
     types = {t.lower() for t in cfg["types"]}
     out = []
     for t in tickets:
-        if t.status_category == "done" or t.type.lower() not in types:
+        if t.resolved or t.type.lower() not in types:
             continue
         late = [s for s in t.slas if s.breached]
         risk = [s for s in t.slas if not s.breached and not s.paused and s.goal_h and s.remaining_h is not None
@@ -136,14 +157,14 @@ def sla_rows(tickets: list[Ticket], cfg: dict) -> list[dict]:
 
 
 def closed_rows(tickets: list[Ticket], cfg: dict, today: date) -> list[dict]:
-    """Tickets closed within the look-back window while a paired development ticket is not done. Each row: ticket, the open development links."""
+    """Tickets closed (resolution set) within the look-back window while a paired development ticket has no resolution. Each row: ticket, the open development links."""
     types = {t.lower() for t in cfg["types"]}
     since = today - timedelta(days=int(cfg["closed_lookback_days"]))
     out = []
     for t in tickets:
-        if t.status_category != "done" or t.type.lower() not in types or not t.closed or t.closed.date() < since:
+        if not t.resolved or t.type.lower() not in types or not t.closed or t.closed.date() < since:
             continue
-        open_links = [l for l in paired_links(t, cfg) if l["status_category"] != "done"]
+        open_links = [l for l in paired_links(t, cfg) if is_open_link(l)]
         if open_links:
             out.append({"ticket": t, "open": open_links})
     return sorted(out, key=lambda r: (r["ticket"].closed, r["ticket"].key))
