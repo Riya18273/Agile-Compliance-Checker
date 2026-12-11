@@ -7,7 +7,7 @@ description: Watch the service desk projects in Jira (Incident Request, Service 
 
 Status (11 Dec 2026):
 - **Built** as two jobs, `sla_breach_watch` and `closed_ticket_open_link`, with their cards, rules and 15 unit tests. Read-only: it writes nothing to Jira.
-- **Dry-run on live data, with the resolution rule:** `--key DOSD-135` listed it (435 h over the 480 h goal); the whole run found 10 of 136 open tickets with a breached SLA, and 8 tickets closed in the last 30 days with the linked Bug or Technical Task still without a resolution. The DOSD-135 card was previewed once to Daily and Escalation.
+- **Dry-run on live data, MFSD only, with the resolution rule:** 3 of 124 open tickets have a breached SLA and none is due or elapsed today (that rule is covered by unit tests only, until a ticket falls due today); 8 tickets closed in the last 30 days with the linked Bug or Technical Task still without a resolution. The DOSD-135 card was previewed once to Daily and Escalation.
 - **Switched off for the scheduled run** (`enabled: false` in the rules) until each card has been previewed and the team has confirmed the rows. `--jobs <job>` still runs it by hand.
 - The Jira fields and link types below were read from the live site on 11 Dec 2026 (read-only).
 
@@ -34,7 +34,8 @@ A ticket is **open until its resolution is set**, whatever its status is called:
 ## Inputs
 - Team (selects `rules/<team>.yaml`), board id, project key (the board and project pick the Sprint jobs; this job uses its own projects below), optionally one issue key.
 - Rules, new block `service_desk:` (all values are data):
-  - `projects` (`[MFSD, DOSD]`), `types` (`[Incident Request, Service Request, Query]`).
+  - `projects` (`[MFSD]` in the m5r rules since 11 Dec, at the team's request; `[MFSD, DOSD]` in the example), `types` (`[Incident Request, Service Request, Query]`).
+  - `highlight_today` (true): an SLA due today or elapsed today is listed first and highlighted, with the time (see step 2).
   - `sla_fields` (a list of `{field: customfield_10081, name: Time to resolution}` and the two others) and `at_risk_pct` (warn when the remaining time is under this share of the goal, 20).
   - `pairs`: `Incident Request: Bug`, `Service Request: Technical Task`, `Query: Technical Query`. The development ticket counts at the end of any link type.
   - `closed_lookback_days` (30: only tickets closed within this window are checked, so old history does not flood the card) and `max_rows` (10).
@@ -43,7 +44,7 @@ A ticket is **open until its resolution is set**, whatever its status is called:
 
 ## Steps
 1. **Read the open tickets (Jira, read-only).** `project in (<projects>) AND issuetype in (<types>) AND resolution is EMPTY`, with the status, priority, created date, links and the SLA fields.
-2. **Find the elapsed SLAs (code).** For each ticket, each configured SLA whose running clock has `breached = true`. Evidence per row: the SLA name, the goal, the time elapsed, how long past the goal, and the breach time. A paused clock is shown as paused and flagged only if it is already breached. If remaining time is under `at_risk_pct` of the goal and the clock has not breached, the row is `at risk` (a warning, listed after the breached rows).
+2. **Find the elapsed SLAs (code).** For each ticket, each configured SLA whose running clock has `breached = true`. Evidence per row: the SLA name, the goal, the time elapsed, how long past the goal, and the breach time. A paused clock is shown as paused and flagged only if it is already breached. **Due today and elapsed today:** a clock whose goal time falls on today's date is highlighted in the Due column ("Due today 17:30" when it has not breached yet, "Elapsed today 08:15" when it has) and its ticket is listed first, even when plenty of the goal remains. A paused clock is never "due today". The time is Jira's breach time as returned (India time on this site); today is the date on the machine that runs the job. If remaining time is under `at_risk_pct` of the goal and the clock has not breached, the row is `at risk` (a warning, listed after the breached rows).
 3. **Read the closed tickets (Jira, read-only).** The same projects and types, with a resolution set and `resolutiondate` within `closed_lookback_days`, with the links.
 4. **Find the open development tickets (code).** For each closed ticket, each link whose other end is of the paired development type (`pairs`) and that has no resolution. Evidence: both keys, the status of the development ticket and the date the support ticket was closed.
 5. **Build two cards.** Each is a table with the key as a link, no people. Breached rows are highlighted.
@@ -55,9 +56,9 @@ A ticket is **open until its resolution is set**, whatever its status is called:
 ## Output layout
 SLA card (the Status and SLA cells of a breached row are highlighted):
 
-| Key | Type | Priority | Status | SLA | Time | Linked development ticket |
-|---|---|---|---|---|---|---|
-| DOSD-135 | Incident Request | P4 | Open | Time to resolution (elapsed) | 435 h over the 480 h goal | none |
+| Key | Type | Priority | Status | SLA | Time | Due | Linked development ticket |
+|---|---|---|---|---|---|---|---|
+| MFSD-12499 | Service Request | P4 | Open | Time to first response (elapsed) | 163 h over the 24 h goal | Elapsed 7 d ago | none |
 
 A ticket can show several SLAs separated by `;` (resolution, first response, restore). The SLA cell of a breached clock is highlighted. A nearly-out-of-time clock reads "(nearly out of time)" with the hours left.
 
@@ -83,7 +84,7 @@ Closed-with-open-ticket card:
 
 ## Test plan (one ticket at a time)
 1. **Unit tests with fake Jira data:** breached, not breached, paused, at risk, no SLA value, a closed ticket with an open Bug, with a closed Bug, with no link, a link to a wrong type, the closed-lookback window, the empty card.
-2. **Dry run with `--key DOSD-135`** (open, breached, 915 h against a goal of 480 h): the card lists it with 435 h over the goal. **Done 11 Dec.** A person still confirms it against the ticket in Jira.
+2. **Dry run with `--key DOSD-135`** (open, breached, 915 h against a goal of 480 h): the card lists it with 435 h over the goal. **Done 11 Dec, before the project was narrowed to MFSD** (add DOSD to `projects` to repeat it). A person still confirms it against the ticket in Jira.
 3. **Dry run of the closed list**: it found 8 tickets, for example MFSD-12072 (Incident Request, closed 30 Nov) linked to MFSL4-2918 (Bug, status Waiting For Agent). The team confirmed (11 Dec) that "Waiting For Agent" means the Bug is still open: open until the resolution is set.
 4. **Preview each card once** (`--preview --apply`) and read how it looks in the Daily channel.
 5. **The whole project, dry run**, then the real post, then the schedule.

@@ -515,25 +515,27 @@ def sla_items(ctx: Context) -> list[dict]:
     from . import dismiss, service_desk
     cfg = service_desk.config(ctx.rules)
     tickets = ctx.service_desk(closed=False)
-    rows = service_desk.sla_rows(tickets, cfg)
+    rows = service_desk.sla_rows(tickets, cfg, ctx.today)
     state = ctx.dismissed if ctx.dismissed is not None else dismiss.load()
     if not ctx.preview:
         rows = [r for r in rows if not dismiss.is_dismissed(state, f"sla_breach_watch:{r['ticket'].key}")]
     ctx.notes.append(f"SLA watch: {len(tickets)} open service desk tickets checked, {sum(1 for r in rows if r['breached'])} with a breached SLA, "
-                     f"{sum(1 for r in rows if not r['breached'])} nearly out of time" + (f". To dismiss one: {dismiss.command(ctx.team, 'sla_breach_watch:' + rows[0]['ticket'].key)}" if rows else ""))
+                     f"{sum(1 for r in rows if not r['breached'])} nearly out of time, {sum(1 for r in rows if r['today'])} due or elapsed today" + (f". To dismiss one: {dismiss.command(ctx.team, 'sla_breach_watch:' + rows[0]['ticket'].key)}" if rows else ""))
     cap = (ctx.rules["schedule"]["jobs"].get("sla_breach_watch") or {}).get("max_rows") or cfg["max_rows"]
     shown, items = rows[:cap], []
     text = (f"Open service desk tickets with an elapsed or nearly elapsed SLA (Jira's own SLA clock): {len(rows)}. Each row repeats daily until the ticket is closed, "
-            "then goes to Escalation." + (f" The first {cap} are listed; the button opens all of them." if len(rows) > cap else ""))
+            "then goes to Escalation. An SLA due or elapsed today is highlighted in the Due column and listed first." + (f" The first {cap} are listed; the button opens all of them." if len(rows) > cap else ""))
     for r in shown:
         t = r["ticket"]
         late, risk = r["breached"], r["at_risk"]
-        sla_cell = "; ".join(["!!" + service_desk.sla_evidence(s).split(":")[0] + " (elapsed)" for s in late] + [s.name + " (nearly out of time)" for s in risk])
+        sla_cell = "; ".join(["!!" + service_desk.sla_evidence(s).split(":")[0] + " (elapsed)" for s in late] + [("!!" + s.name + " (due today)") if service_desk.due_today(s, ctx.today) and ctx.rules.get("service_desk", {}).get("highlight_today", True)
+                                                  else s.name + " (nearly out of time)" for s in risk])
         over_cell = "; ".join([f"{service_desk.hours(-s.remaining_h if s.remaining_h is not None else None)} over the {service_desk.hours(s.goal_h)} goal" for s in late]
                               + [f"{service_desk.hours(s.remaining_h)} left" for s in risk])
+        due_cell = "; ".join(service_desk.when_text(s, ctx.today) for s in late + risk)
         items.append({"job": "sla_breach_watch", "key": f"{t.key}:sla", "title": "SLA elapsed, ticket not closed",
-                      "columns": ["Key", "Type", "Priority", "Status", "SLA", "Time", "Linked development ticket"], "widths": [2, 2, 1, 2, 3, 3, 4],
-                      "row": [md_link(t.key), t.type, t.priority or "none", t.status, sla_cell, over_cell, _dev_cell(r["dev"])], "text": text,
+                      "columns": ["Key", "Type", "Priority", "Status", "SLA", "Time", "Due", "Linked development ticket"], "widths": [2, 2, 1, 2, 3, 3, 2, 4],
+                      "row": [md_link(t.key), t.type, t.priority or "none", t.status, sla_cell, over_cell, due_cell, _dev_cell(r["dev"])], "text": text,
                       "actions": jira_action([r["ticket"].key for r in rows], "items with an elapsed SLA")})
     return items
 

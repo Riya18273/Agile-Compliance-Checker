@@ -133,6 +133,50 @@ class ResolutionTest(unittest.TestCase):
         self.assertEqual([i["key"] for i in items], ["M-1:closed_open_link"])
 
 
+def clock_at(goal, elapsed, when, breached=False, paused=False):
+    c = clock(goal, elapsed, breached, paused)
+    c["ongoingCycle"]["breachTime"] = {"iso8601": when, "friendly": "x"}
+    return c
+
+
+class TodayTest(unittest.TestCase):
+    """highlight_today: an SLA due today or elapsed today is listed first, highlighted, with the time."""
+    def rows(self, *raws):
+        return service_desk.sla_rows(tickets(*raws), CFG, TODAY)
+
+    def test_due_today_and_elapsed_today_come_first_with_the_time(self):
+        rows = self.rows(raw("D-1", slas={F_RES: clock_at(480, 600, "2026-12-01T09:00:00+0530", True)}),          # elapsed 10 days ago
+                         raw("D-2", slas={F_RES: clock_at(480, 100, "2026-12-11T17:30:00+0530")}),                 # due today, plenty of time left
+                         raw("D-3", slas={F_RES: clock_at(8, 9, "2026-12-11T08:15:00+0530", True)}))               # elapsed today
+        self.assertEqual([r["ticket"].key for r in rows], ["D-3", "D-2", "D-1"])
+        self.assertEqual([r["today"] for r in rows], [True, True, False])
+        self.assertEqual(service_desk.when_text(rows[0]["breached"][0], TODAY), "!!Elapsed today 08:15")
+        self.assertEqual(service_desk.when_text(rows[1]["at_risk"][0], TODAY), "!!Due today 17:30")
+        self.assertEqual(service_desk.when_text(rows[2]["breached"][0], TODAY), "Elapsed 10 d ago")
+
+    def test_a_clock_due_later_or_paused_is_not_due_today(self):
+        self.assertEqual(self.rows(raw("D-1", slas={F_RES: clock_at(480, 100, "2026-12-12T09:00:00+0530")}),
+                                   raw("D-2", slas={F_RES: clock_at(480, 100, "2026-12-11T17:30:00+0530", paused=True)})), [])
+        s = tickets(raw("D-1", slas={F_RES: clock_at(480, 100, "2026-12-12T09:00:00+0530")}))[0].slas[0]
+        self.assertEqual(service_desk.when_text(s, TODAY), "Due 12 Dec 09:00")
+
+    def test_the_rule_can_be_switched_off(self):
+        off = {**CFG, "highlight_today": False}
+        rows = service_desk.sla_rows(tickets(raw("D-2", slas={F_RES: clock_at(480, 100, "2026-12-11T17:30:00+0530")})), off, TODAY)
+        self.assertEqual(rows, [])
+
+    def test_the_card_has_a_highlighted_due_column_and_counts_today(self):
+        j = FakeJira([raw("D-1", slas={F_RES: clock_at(480, 600, "2026-12-01T09:00:00+0530", True)}),
+                      raw("D-2", slas={F_RES: clock_at(480, 100, "2026-12-11T17:30:00+0530")})])
+        c = ctx(j)
+        items = runner.build_items("sla_breach_watch", c)
+        self.assertEqual([i["key"] for i in items], ["D-2:sla", "D-1:sla"])
+        self.assertEqual(items[0]["row"][6], "!!Due today 17:30")
+        self.assertEqual(items[0]["row"][4], "!!Time to resolution (due today)")
+        self.assertEqual(items[1]["row"][6], "Elapsed 10 d ago")
+        self.assertIn("1 due or elapsed today", c.notes[0])
+
+
 class FakeJira:
     def __init__(self, open_raw=(), closed_raw=(), resolved=()):
         self.open_raw, self.closed_raw, self.resolved, self.queries = list(open_raw), list(closed_raw), set(resolved), []
@@ -160,14 +204,15 @@ class CardTest(unittest.TestCase):
         c = ctx(j)
         items = runner.build_items("sla_breach_watch", c)
         self.assertEqual([i["key"] for i in items], ["DOSD-135:sla", "DOSD-9:sla"])
-        self.assertEqual(items[0]["columns"], ["Key", "Type", "Priority", "Status", "SLA", "Time", "Linked development ticket"])
+        self.assertEqual(items[0]["columns"], ["Key", "Type", "Priority", "Status", "SLA", "Time", "Due", "Linked development ticket"])
         r = items[0]["row"]
         self.assertEqual(r[1:4], ["Incident Request", "P4", "Open"])
         self.assertEqual(r[4], "!!Time to resolution (elapsed); !!Time to first response (elapsed)")
         self.assertEqual(r[5], "435 h over the 480 h goal; 12 h over the 8 h goal")
-        self.assertEqual(r[6], "none")
-        self.assertIn("DOL4-1", items[1]["row"][6])
-        self.assertIn("Technical Query, Work in progress", items[1]["row"][6])
+        self.assertEqual(r[6], "Elapsed 74 d ago; Elapsed 74 d ago")             # the clock's breach time is 28 Sep 2026
+        self.assertEqual(r[7], "none")
+        self.assertIn("DOL4-1", items[1]["row"][7])
+        self.assertIn("Technical Query, Work in progress", items[1]["row"][7])
         self.assertNotIn("assignee", json.dumps(items).lower())
         self.assertIn("3 open service desk tickets checked, 2 with a breached SLA", c.notes[0])
         self.assertIn("dismiss --team m5r --key sla_breach_watch:DOSD-135", c.notes[0])

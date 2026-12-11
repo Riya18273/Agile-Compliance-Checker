@@ -19,6 +19,7 @@ DEFAULTS = {
                    {"field": "customfield_10136", "name": "Time to first response"},
                    {"field": "customfield_10105", "name": "Time to restore"}],
     "at_risk_pct": 20,
+    "highlight_today": True,      # an SLA that is due today or elapsed today is listed first, highlighted, with the time
     "pairs": {"Incident Request": "Bug", "Service Request": "Technical Task", "Query": "Technical Query"},
     "closed_lookback_days": 30,
     "max_rows": 10,
@@ -139,21 +140,46 @@ def resolve_links(search, tickets: list[Ticket], cfg: dict) -> None:
                 l["resolved"] = found[l["key"]]
 
 
-def sla_rows(tickets: list[Ticket], cfg: dict) -> list[dict]:
-    """Open tickets with a breached SLA first (the longest past the goal first), then those at risk. Each row: ticket, breached SLAs, at-risk SLAs, development links.
+def due_today(s: Sla, today: date | None) -> bool:
+    """The running clock reaches its goal today (and has not breached yet, and is not paused). The time is Jira's breach time as returned."""
+    return bool(today and s.breach_time and not s.breached and not s.paused and s.breach_time.date() == today)
+
+
+def elapsed_today(s: Sla, today: date | None) -> bool:
+    return bool(today and s.breached and s.breach_time and s.breach_time.date() == today)
+
+
+def when_text(s: Sla, today: date | None) -> str:
+    """When the clock reaches or reached its goal: highlighted (!!) when that is today."""
+    d = s.breach_time
+    if not d:
+        return "?"
+    if s.breached:
+        if elapsed_today(s, today):
+            return f"!!Elapsed today {d:%H:%M}"
+        days = (today - d.date()).days if today else 0
+        return f"Elapsed {days} d ago" if days > 0 else f"Elapsed {d:%d %b %H:%M}"
+    return f"!!Due today {d:%H:%M}" if due_today(s, today) else f"Due {d:%d %b %H:%M}"
+
+
+def sla_rows(tickets: list[Ticket], cfg: dict, today: date | None = None) -> list[dict]:
+    """Open tickets with an SLA that is elapsed or nearly out of time. Rows with an SLA due today or elapsed today come first (highlight_today), then breached ones
+    (the longest past the goal first), then those at risk. Each row: ticket, breached SLAs, at-risk SLAs (including those due today), development links, today.
     A paused clock that has not breached is left alone. A ticket with no running SLA clock is not listed (unknown is not a breach)."""
     types = {t.lower() for t in cfg["types"]}
+    today = today if cfg.get("highlight_today", True) else None
     out = []
     for t in tickets:
         if t.resolved or t.type.lower() not in types:
             continue
         late = [s for s in t.slas if s.breached]
-        risk = [s for s in t.slas if not s.breached and not s.paused and s.goal_h and s.remaining_h is not None
-                and s.remaining_h / s.goal_h * 100 < cfg["at_risk_pct"]]
+        risk = [s for s in t.slas if not s.breached and not s.paused and (due_today(s, today) or (s.goal_h and s.remaining_h is not None
+                and s.remaining_h / s.goal_h * 100 < cfg["at_risk_pct"]))]
         if late or risk:
-            out.append({"ticket": t, "breached": late, "at_risk": risk, "dev": paired_links(t, cfg)})
+            hot = any(elapsed_today(s, today) for s in late) or any(due_today(s, today) for s in risk)
+            out.append({"ticket": t, "breached": late, "at_risk": risk, "dev": paired_links(t, cfg), "today": hot})
     over = lambda r: max([-(s.remaining_h or 0) for s in r["breached"]] or [0])  # noqa: E731
-    return sorted(out, key=lambda r: (0 if r["breached"] else 1, -over(r), r["ticket"].key))
+    return sorted(out, key=lambda r: (0 if r["today"] else 1, 0 if r["breached"] else 1, -over(r), r["ticket"].key))
 
 
 def closed_rows(tickets: list[Ticket], cfg: dict, today: date) -> list[dict]:
