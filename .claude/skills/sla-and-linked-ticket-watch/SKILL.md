@@ -58,7 +58,7 @@ SLA card (the Status and SLA cells of a breached row are highlighted):
 
 | Key | Type | Priority | Status | SLA | Time | Due | Linked development ticket |
 |---|---|---|---|---|---|---|---|
-| MFSD-12499 | Service Request | P4 | Open | Time to first response (elapsed) | 163 h over the 24 h goal | Elapsed 7 d ago | none |
+| MFSD-12499 | Service Request | P4 | Open | Panamax Time to First Responce (elapsed) | 163 h over the 24 h goal | Elapsed 7 d ago | none |
 
 A ticket can show several SLAs separated by `;` (resolution, first response, restore). The SLA cell of a breached clock is highlighted. A nearly-out-of-time clock reads "(nearly out of time)" with the hours left.
 

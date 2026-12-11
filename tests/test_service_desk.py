@@ -46,8 +46,8 @@ class SlaTest(unittest.TestCase):
         rows = service_desk.sla_rows(tickets(raw("D-1", slas={F_RES: clock(480, 915, True)})), CFG)
         self.assertEqual(len(rows), 1)
         s = rows[0]["breached"][0]
-        self.assertEqual((s.name, s.goal_h, s.elapsed_h, s.remaining_h), ("Time to resolution", 480.0, 915.0, -435.0))
-        self.assertEqual(service_desk.sla_evidence(s), "Time to resolution: 435 h over the 480 h goal (due 28 Sep 2026 09:44)")
+        self.assertEqual((s.name, s.goal_h, s.elapsed_h, s.remaining_h), ("Panamax Time to Resolution", 480.0, 915.0, -435.0))
+        self.assertEqual(service_desk.sla_evidence(s), "Panamax Time to Resolution: 435 h over the 480 h goal (due 28 Sep 2026 09:44)")
 
     def test_not_breached_paused_unknown_and_closed_tickets_are_not_listed(self):
         rows = service_desk.sla_rows(tickets(
@@ -63,7 +63,7 @@ class SlaTest(unittest.TestCase):
         rows = service_desk.sla_rows(tickets(raw("D-1", slas={F_RES: clock(100, 85)}), raw("D-2", slas={F_RES: clock(100, 130, True)}),
                                              raw("D-3", slas={F_RES: clock(100, 300, True)})), CFG)
         self.assertEqual([r["ticket"].key for r in rows], ["D-3", "D-2", "D-1"])           # longest past the goal first, at risk last
-        self.assertEqual(service_desk.sla_evidence(rows[2]["at_risk"][0]), "Time to resolution: 15 h left of the 100 h goal")
+        self.assertEqual(service_desk.sla_evidence(rows[2]["at_risk"][0]), "Panamax Time to Resolution: 15 h left of the 100 h goal")
 
     def test_the_development_ticket_is_the_one_paired_with_the_type(self):
         t = tickets(raw("D-1", slas={F_RES: clock(1, 2, True)}, links=[link("L4-1", "Bug"), link("L4-2", "Technical Task")]))[0]
@@ -172,7 +172,7 @@ class TodayTest(unittest.TestCase):
         items = runner.build_items("sla_breach_watch", c)
         self.assertEqual([i["key"] for i in items], ["D-2:sla", "D-1:sla"])
         self.assertEqual(items[0]["row"][6], "!!Due today 17:30")
-        self.assertEqual(items[0]["row"][4], "!!Time to resolution (due today)")
+        self.assertEqual(items[0]["row"][4], "!!Panamax Time to Resolution (due today)")
         self.assertEqual(items[1]["row"][6], "Elapsed 10 d ago")
         self.assertIn("1 due or elapsed today", c.notes[0])
 
@@ -207,7 +207,7 @@ class CardTest(unittest.TestCase):
         self.assertEqual(items[0]["columns"], ["Key", "Type", "Priority", "Status", "SLA", "Time", "Due", "Linked development ticket"])
         r = items[0]["row"]
         self.assertEqual(r[1:4], ["Incident Request", "P4", "Open"])
-        self.assertEqual(r[4], "!!Time to resolution (elapsed); !!Time to first response (elapsed)")
+        self.assertEqual(r[4], "!!Panamax Time to Resolution (elapsed); !!Panamax Time to First Responce (elapsed)")
         self.assertEqual(r[5], "435 h over the 480 h goal; 12 h over the 8 h goal")
         self.assertEqual(r[6], "Elapsed 74 d ago; Elapsed 74 d ago")             # the clock's breach time is 28 Sep 2026
         self.assertEqual(r[7], "none")

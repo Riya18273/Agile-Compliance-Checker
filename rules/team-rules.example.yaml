@@ -264,9 +264,9 @@ service_desk:                # built 11 Dec: the service desk watch (agent/servi
   projects: [MFSD, DOSD]     # the service desk projects (MobiFin Support Board, Digital Onboarding Service Desk)
   types: [Incident Request, Service Request, Query]
   sla_fields:                # Jira Service Management SLA fields: the running clock is read from each
-    - {field: customfield_10081, name: Time to resolution}
-    - {field: customfield_10136, name: Time to first response}
-    - {field: customfield_10105, name: Time to restore}
+    - {field: customfield_10081, name: Panamax Time to Resolution}
+    - {field: customfield_10136, name: Panamax Time to First Responce}
+    - {field: customfield_10105, name: Panamax Time To Restore}
   at_risk_pct: 20            # a clock with less than this share of its goal left is listed as nearly out of time
   highlight_today: true      # an SLA due today or elapsed today is listed first and highlighted in the Due column, with the time
   pairs:                     # the support ticket type and the development ticket type linked to it (any link type)
