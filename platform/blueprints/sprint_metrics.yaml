@@ -1,0 +1,42 @@
+# Blueprint for the sprint-metrics skill.
+# A scorecard for a completed sprint: committed, added, completed and carried-over points, lead and cycle time, defects, side by side with the sprints before it.
+# Every number is computed by the project's code (agent/metrics.py, metrics_items in agent/runner.py). No model is used, and nothing here judges a team.
+# Reads are read-only. The one outbound action is posting the card through the project's own Teams sender, after a person approves.
+name: sprint_metrics
+version: 1
+state:
+  team: str
+  board: int
+  preview: bool
+  sprint_set: dict
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  items: list
+  notes: list
+  problems: list
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: sprints, type: jira_fetch_sprint_set}
+  - {id: scorecard, type: build_metrics_item}
+  - {id: report, type: render_ops_report, params: {heading: Sprint metrics}}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "This is the scorecard as it would be posted. Post it now? The project's sender posts it once per sprint.", key: send_ok, record_by: true}
+  - {id: post, type: post_project_items}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: sprints}
+  - {from: sprints, to: scorecard}
+  - {from: scorecard, to: report}
+  - {from: report, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: report, to: END, default: true}
+  - {from: send_gate, to: post, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: post, to: END}

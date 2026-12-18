@@ -1,0 +1,21 @@
+# Model registry. A blueprint names a role; the role resolves to a model here.
+# The env var is the same one the project's agent/models.py reads, so one setting
+# (AGENT_MODEL_SMALL, AGENT_MODEL_MID, AGENT_MODEL_STRONG) changes the model everywhere.
+# Different roles can use different sizes in the same run.
+
+roles:
+  drafter:
+    tier: mid
+    model: claude-sonnet-5-5
+    env: AGENT_MODEL_MID
+    purpose: Writes or judges text that needs care - story drafts, scope summaries, acceptance-criteria quality.
+  checker:
+    tier: small
+    model: claude-haiku-5-5
+    env: AGENT_MODEL_SMALL
+    purpose: Cheap wording and classification - sprint goals, coach summaries.
+  architect:
+    tier: strong
+    model: claude-opus-5-5
+    env: AGENT_MODEL_STRONG
+    purpose: Turns a natural-language requirement into a blueprint.

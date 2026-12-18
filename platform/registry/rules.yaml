@@ -1,0 +1,52 @@
+# Rule registry. Routes in a blueprint refer to these by name.
+# Only these operators exist; a blueprint cannot add new code or expressions.
+#   non_empty   field is a non-empty list or string
+#   empty       field is empty or missing
+#   equals      field equals value
+#   budget      field is non-empty and the counter is at most args.budget
+#               (the counter is bumped each time a loop is requested, so budget 2 = two loops)
+# args: names the arguments a blueprint must pass. type "field" must be a state field;
+# type "int" must be a positive integer.
+
+# --- fixed-field rules (used by the FRS blueprint) ---
+missing_parts_present:
+  op: non_empty
+  field: missing_parts
+
+no_missing_parts:
+  op: empty
+  field: missing_parts
+
+check_failures_within_budget:
+  op: budget
+  field: check_failures
+  counter: rewrites
+  args: {budget: int}
+
+approved:
+  op: equals
+  field: approved
+  value: true
+
+# --- generic rules (field chosen by the blueprint) ---
+flag_true:
+  op: equals
+  value: true
+  args: {field: field}
+
+has_items:
+  op: non_empty
+  args: {field: field}
+
+no_items:
+  op: empty
+  args: {field: field}
+
+flag_false:
+  op: equals
+  value: false
+  args: {field: field}
+
+under_budget:
+  op: budget
+  args: {field: field, counter: field, budget: int}

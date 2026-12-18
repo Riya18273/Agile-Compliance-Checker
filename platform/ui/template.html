@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__DOC_TITLE__</title>
+<meta name="claude:search" content="__SEARCH__">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: graph on the left, inspector on the right, a step timeline across the top of both. */
+:root{
+  --bg:#f4f6f8; --panel:#ffffff; --ink:#141f2b; --muted:#5a6776; --line:#dbe1e8; --soft:#eef1f5;
+  --accent:#0a66c2; --accent-soft:#e2effb;
+  --gate:#a86a00; --gate-soft:#fcf1d9; --llm:#6a42c2; --llm-soft:#eee8fb;
+  --fx:#b83227; --fx-soft:#fbe9e7; --ok:#1c7d45; --ok-soft:#dff3e6; --bad:#b83227;
+  --font:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f151c; --panel:#171f29; --ink:#e6ebf1; --muted:#97a4b3; --line:#2a3542; --soft:#1e2733;
+  --accent:#5aa9f0; --accent-soft:#16304a;
+  --gate:#e0a43a; --gate-soft:#3a2d12; --llm:#a98bf0; --llm-soft:#2a2144;
+  --fx:#f0867c; --fx-soft:#3d1f1c; --ok:#58c987; --ok-soft:#173a26; --bad:#f0867c;
+  color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0f151c; --panel:#171f29; --ink:#e6ebf1; --muted:#97a4b3; --line:#2a3542; --soft:#1e2733;
+  --accent:#5aa9f0; --accent-soft:#16304a;
+  --gate:#e0a43a; --gate-soft:#3a2d12; --llm:#a98bf0; --llm-soft:#2a2144;
+  --fx:#f0867c; --fx-soft:#3d1f1c; --ok:#58c987; --ok-soft:#173a26; --bad:#f0867c;
+  color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.45}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1320px;margin:0 auto;padding:20px 16px 48px}
+header h1{font-size:22px;font-weight:600;margin:0 0 4px;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:78ch}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.pill{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--muted)}
+.pill b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.pill.ok{border-color:var(--ok);color:var(--ok);background:var(--ok-soft)}
+.note{margin:10px 0 0;padding:8px 12px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:12.5px;background:var(--panel)}
+nav.tabs{display:flex;gap:4px;margin:18px 0 12px;border-bottom:1px solid var(--line)}
+nav.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font-weight:500}
+nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.view[hidden]{display:none}
+</style>
+<div class="wrap">
+<header>
+  <h1 id="h1"></h1>
+  <p id="intro"></p>
+  <div class="pills" id="pills"></div>
+  <div class="note" id="note"></div>
+</header>
+<nav class="tabs" role="tablist" id="tabs">
+  <button role="tab" aria-selected="true" data-view="run">Run</button>
+  <button role="tab" aria-selected="false" data-view="registry">Registry</button>
+  <button role="tab" aria-selected="false" data-view="blueprint">Blueprint file and checks</button>
+</nav>
+
+<section class="view" id="view-run">
+<style>
+.timeline{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.tl-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.tl-top .grow{flex:1;min-width:140px;color:var(--muted);font-size:12.5px}
+.tl-top .grow b{color:var(--ink)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:5px 12px;cursor:pointer;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{width:30px;height:30px;border-radius:6px;border:1px solid var(--line);background:var(--soft);cursor:pointer;font:500 11px var(--mono);color:var(--muted);position:relative;padding:0}
+.chip::after{content:"";position:absolute;left:3px;right:3px;bottom:3px;height:3px;border-radius:2px;background:var(--bar,var(--line))}
+.chip.k-gate{--bar:var(--gate)} .chip.k-llm{--bar:var(--llm)} .chip.k-fx{--bar:var(--fx)} .chip.k-code{--bar:var(--accent)}
+.chip.done{background:var(--panel);color:var(--ink)}
+.chip[aria-current="step"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);color:var(--ink);background:var(--accent-soft)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:12px;align-items:start}
+@media (max-width:1000px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.card h2{font-size:13px;font-weight:600;margin:0;padding:10px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.card h2 span{font-weight:400;color:var(--muted)}
+#graphbox{overflow:auto;max-height:78vh;min-height:420px;padding:6px}
+#graphbox svg{display:block;width:100%;min-width:620px;height:auto}
+.insp{padding:0 0 4px}
+.itabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--line)}
+.itabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 10px;cursor:pointer;color:var(--muted);font-weight:500}
+.itabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.sec{padding:12px 14px;border-bottom:1px solid var(--line)}
+.sec:last-child{border-bottom:0}
+.sec h3{margin:0 0 8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.nodehead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.nodehead .nid{font:600 17px var(--mono)}
+.tag{font-size:11px;border-radius:5px;padding:1px 7px;border:1px solid var(--line);background:var(--soft);color:var(--muted);font-family:var(--mono)}
+.tag.gate{background:var(--gate-soft);color:var(--gate);border-color:transparent}
+.tag.llm{background:var(--llm-soft);color:var(--llm);border-color:transparent}
+.tag.fx{background:var(--fx-soft);color:var(--fx);border-color:transparent}
+.tag.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.tag.no{background:var(--fx-soft);color:var(--fx);border-color:transparent}
+.desc{margin:8px 0 0;color:var(--muted)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:12.5px;margin-top:8px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;font-family:var(--mono);word-break:break-word}
+.io{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
+.insight{margin-top:10px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 6px 6px 0;font-size:13px}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th{text-align:left;font-weight:600;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:4px 8px;border-bottom:1px solid var(--line)}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t tr.taken td{background:var(--accent-soft)}
+td.mono,.mono{font-family:var(--mono);font-size:12px}
+.fields{display:flex;flex-direction:column}
+.field{border-bottom:1px solid var(--line);padding:7px 14px}
+.field:last-child{border-bottom:0}
+.field summary{cursor:pointer;display:grid;grid-template-columns:minmax(120px,max-content) 1fr auto;gap:10px;align-items:baseline;list-style:none}
+.field summary::-webkit-details-marker{display:none}
+.field .fname{font:500 12.5px var(--mono)}
+.field .fsum{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.field.empty .fname{color:var(--muted)} .field.empty .fsum{opacity:.7}
+.field.changed{background:var(--accent-soft)}
+pre.json{margin:8px 0 2px;padding:8px 10px;background:var(--soft);border-radius:6px;font:12px/1.5 var(--mono);max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.empty-note{padding:12px 14px;color:var(--muted)}
+/* graph svg */
+.gn rect{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+.gn text.id{font:600 12px var(--mono);fill:var(--ink)}
+.gn text.ty{font:400 10px var(--mono);fill:var(--muted)}
+.gn text.tg{font:600 9px var(--mono);fill:var(--muted);letter-spacing:.04em}
+.gn.k-gate rect{stroke:var(--gate)} .gn.k-llm rect{stroke:var(--llm)} .gn.k-fx rect{stroke:var(--fx);stroke-width:1.8}
+.gn.k-gate text.tg{fill:var(--gate)} .gn.k-llm text.tg{fill:var(--llm)} .gn.k-fx text.tg{fill:var(--fx)}
+.gn.idle{opacity:.55}
+.gn.seen rect{fill:var(--soft)}
+.gn.k-gate.seen rect{fill:var(--gate-soft)} .gn.k-llm.seen rect{fill:var(--llm-soft)} .gn.k-fx.seen rect{fill:var(--fx-soft)}
+.gn.cur{opacity:1} .gn.cur rect{stroke:var(--accent);stroke-width:3}
+.gn.focus rect{stroke-dasharray:4 3;stroke:var(--accent);stroke-width:2.4}
+.gn{cursor:pointer}
+.gn .cnt circle{fill:var(--accent)} .gn .cnt text{font:600 10px var(--mono);fill:#fff}
+.ge path{fill:none;stroke:var(--line);stroke-width:1.4}
+.ge.taken path{stroke:var(--accent);stroke-width:2.2}
+.ge.now path{stroke:var(--accent);stroke-width:2.8;stroke-dasharray:6 4}
+.ge text{font:400 10.5px var(--mono);fill:var(--muted)}
+.ge.taken text,.ge.now text{fill:var(--accent)}
+.ge rect.lb{fill:var(--panel);opacity:.92}
+.se text{font:600 10px var(--mono);fill:var(--muted)} .se rect{fill:var(--soft);stroke:var(--line)}
+.se.cur rect{stroke:var(--accent);stroke-width:2.5}
+</style>
+  <div class="timeline">
+    <div class="tl-top">
+      <button class="btn" id="prev" aria-label="Previous step">Back</button>
+      <button class="btn primary" id="play">Play</button>
+      <button class="btn" id="next" aria-label="Next step">Next</button>
+      <div class="grow" id="tlinfo"></div>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Run steps"></div>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>code node</span>
+      <span><i style="background:var(--gate)"></i>human gate (pauses)</span>
+      <span><i style="background:var(--llm)"></i>model node</span>
+      <span><i style="background:var(--fx)"></i>side effect, behind a gate</span>
+      <span>Arrow keys step through the run</span>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h2>Graph <span id="graphinfo"></span></h2>
+      <div id="graphbox"></div>
+    </div>
+    <div class="card insp">
+      <div class="itabs" role="tablist" id="itabs">
+        <button role="tab" aria-selected="true" data-i="step">This step</button>
+        <button role="tab" aria-selected="false" data-i="state">State so far</button>
+      </div>
+      <div id="inspector"></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-registry" hidden>
+<style>
+.rtitle{font-size:15px;font-weight:600;margin:4px 0 4px}
+.rsub{margin:0 0 10px;color:var(--muted);max-width:80ch}
+.rwrap{overflow:auto;margin-bottom:22px}
+.rwrap table.t{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:760px}
+.unused td{opacity:.6}
+.ref{border:1px solid var(--line);background:var(--soft);border-radius:5px;padding:0 6px;font:12px var(--mono);cursor:pointer;margin:1px 2px 1px 0;display:inline-block}
+.ref:hover{border-color:var(--accent);color:var(--accent)}
+</style>
+  <div class="rtitle">Node types</div>
+  <p class="rsub">Written once by a developer. A blueprint can only use these, with only the params listed. Types marked "not used here" belong to other blueprints that share this same registry.</p>
+  <div class="rwrap"><table class="t" id="t-nodes"></table></div>
+  <div class="rtitle">Rules (edge conditions)</div>
+  <p class="rsub">A fixed list of operators. A blueprint chooses a rule and passes arguments; it cannot write an expression. Arguments marked field must be a field of the blueprint's state.</p>
+  <div class="rwrap"><table class="t" id="t-rules"></table></div>
+  <div class="rtitle">Model roles</div>
+  <p class="rsub">Nodes name a role, never a model. Different roles can use different models in one graph, and an environment variable overrides one role without editing the file.</p>
+  <div class="rwrap"><table class="t" id="t-models"></table></div>
+  <div class="rtitle" id="settitle"></div>
+  <p class="rsub" id="setsub"></p>
+  <div class="rwrap"><table class="t" id="t-settings"></table></div>
+</section>
+
+<section class="view" id="view-blueprint" hidden>
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;align-items:start}
+@media (max-width:1000px){.two{grid-template-columns:minmax(0,1fr)}}
+pre.yaml{margin:0;padding:12px 14px;font:12px/1.55 var(--mono);overflow:auto;max-height:70vh;white-space:pre}
+ul.checks{list-style:none;margin:0;padding:6px 14px 12px}
+ul.checks li{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+ul.checks li:last-child{border-bottom:0}
+ul.checks .tag{flex:none;align-self:flex-start}
+</style>
+  <div class="two">
+    <div class="card"><h2><span id="yamlname" style="color:var(--ink);font-weight:600"></span> <button class="btn" id="copyyaml">Copy</button></h2><pre class="yaml" id="yaml"></pre></div>
+    <div class="card"><h2>What the validator checks before it compiles <span id="vstate"></span></h2><ul class="checks" id="checks"></ul></div>
+  </div>
+</section>
+</div>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function(){
+var D=JSON.parse(document.getElementById('data').textContent);
+var BP=D.blueprint,REG=D.registry,TR=D.trace,L=D.layout;
+var nodeById={};BP.nodes.forEach(function(n){nodeById[n.id]=n});
+var typeByName={};REG.node_types.forEach(function(t){typeByName[t.name]=t});
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function kind(n){if(!n)return 'code';if(n.pauses)return 'gate';if(n.side_effect)return 'fx';if(n.role)return 'llm';return 'code'}
+function short(m){return m?m.replace('claude-',''):''}
+function expandNames(names,params){var k=(params&&params.key)||'approved';return names.map(function(x){return x.replace('{key}',k)})}
+
+/* cumulative state after each step */
+var states=[],cur={quarter:'2027-Q1'},lastWrite={};
+TR.forEach(function(t,i){cur=Object.assign({},cur,t.delta);Object.keys(t.delta).forEach(function(k){lastWrite[k]=i});states.push(cur)});
+var writtenAt=[];var lw={};TR.forEach(function(t,i){Object.keys(t.delta).forEach(function(k){lw[k]=i});writtenAt.push(Object.assign({},lw))});
+
+var step=0,focus=null,timer=null,itab='step';
+
+document.getElementById('h1').textContent=D.meta.title;document.getElementById('intro').textContent=D.meta.intro;document.getElementById('note').textContent=D.meta.note;
+document.getElementById('yamlname').textContent=D.meta.yaml_name;document.getElementById('settitle').textContent=D.meta.settings_title;document.getElementById('setsub').textContent=D.meta.settings_sub;
+/* header pills */
+var gates=BP.nodes.filter(function(n){return n.pauses}).length;
+var llms=BP.nodes.filter(function(n){return n.role}).length;
+document.getElementById('pills').innerHTML=
+ '<span class="pill ok">Validated: <b>'+D.validation_errors.length+' errors</b></span>'+
+ '<span class="pill"><b>'+BP.nodes.length+'</b> nodes, <b>'+BP.edges.length+'</b> edges, <b>'+Object.keys(BP.state).length+'</b> state fields</span>'+
+ (function(){var r=new Set(BP.nodes.filter(function(n){return n.role}).map(function(n){return n.role})).size;return '<span class="pill"><b>'+gates+'</b> human gate'+(gates===1?'':'s')+', <b>'+llms+'</b> model node'+(llms===1?'':'s')+' on <b>'+r+'</b> role'+(r===1?'':'s')+'</span>'})()+
+ '<span class="pill"><b>'+TR.length+'</b> steps in this run</span>'+
+ '<span class="pill ok">'+D.meta.tests_text+'</span>';
+
+/* tabs */
+document.getElementById('tabs').addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('#tabs button').forEach(function(x){x.setAttribute('aria-selected',x===b?'true':'false')});
+  ['run','registry','blueprint'].forEach(function(v){document.getElementById('view-'+v).hidden=(v!==b.dataset.view)});
+  if(b.dataset.view==='run')scrollGraph();
+});
+function showView(v){document.querySelector('#tabs button[data-view="'+v+'"]').click()}
+document.getElementById('itabs').addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b)return;itab=b.dataset.i;
+  document.querySelectorAll('#itabs button').forEach(function(x){x.setAttribute('aria-selected',x===b?'true':'false')});renderInspector();
+});
+
+/* timeline */
+var chipsEl=document.getElementById('chips');
+chipsEl.innerHTML=TR.map(function(t,i){
+  var k=kind(nodeById[t.node]);return '<button class="chip k-'+k+'" data-i="'+i+'" title="Step '+(i+1)+': '+esc(t.node)+'">'+(i+1)+'</button>'}).join('');
+chipsEl.addEventListener('click',function(e){var b=e.target.closest('.chip');if(b)go(+b.dataset.i)});
+document.getElementById('prev').onclick=function(){go(step-1)};
+document.getElementById('next').onclick=function(){go(step+1)};
+document.getElementById('play').onclick=function(){
+  var b=document.getElementById('play');
+  if(timer){clearInterval(timer);timer=null;b.textContent='Play';return}
+  if(step>=TR.length-1)go(0);
+  b.textContent='Pause';
+  timer=setInterval(function(){if(step>=TR.length-1){clearInterval(timer);timer=null;b.textContent='Play';return}go(step+1)},1100);
+};
+document.addEventListener('keydown',function(e){
+  if(document.getElementById('view-run').hidden)return;
+  if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();go(step+1)}
+  if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();go(step-1)}
+});
+function go(i){step=Math.max(0,Math.min(TR.length-1,i));focus=null;render()}
+
+/* graph */
+function edgeKey(a,b){return a+'>'+b}
+function renderGraph(){
+  var taken={},now=edgeKey(TR[step].node,TR[step].next),visits={};
+  taken['START>collect']=1;
+  for(var j=0;j<step;j++){taken[edgeKey(TR[j].node,TR[j].next)]=1}
+  for(var j2=0;j2<=step;j2++){visits[TR[j2].node]=(visits[TR[j2].node]||0)+1}
+  var s='<svg viewBox="0 0 '+L.width+' '+L.height+'" role="img" aria-label="Graph of the release planner blueprint"><defs>'+
+   '<marker id="mg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" fill="var(--muted)"/></marker>'+
+   '<marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" fill="var(--accent)"/></marker></defs>';
+  L.edges.forEach(function(e){
+    var key=edgeKey(e.from,e.to),cls=key===now?'now':(taken[key]?'taken':'');
+    var hot=cls!=='';
+    s+='<g class="ge '+cls+'"><path d="'+e.d+'" marker-end="url(#'+(hot?'ma':'mg')+')"/>';
+    if(e.label&&e.rot){var rw=e.label.length*6+10;
+      s+='<g transform="rotate(-90 '+e.lx+' '+e.ly+')"><rect class="lb" x="'+(e.lx-rw/2)+'" y="'+(e.ly-11)+'" width="'+rw+'" height="14" rx="3"/><text x="'+e.lx+'" y="'+e.ly+'" text-anchor="middle">'+esc(e.label)+'</text></g>'}
+    else if(e.label){var w=e.label.length*6+8,x=e.lx;
+      s+='<rect class="lb" x="'+(x-2)+'" y="'+(e.ly-10)+'" width="'+(w+2)+'" height="13" rx="3"/><text x="'+(x+2)+'" y="'+e.ly+'">'+esc(e.label)+'</text>'}
+    s+='</g>';
+  });
+  L.stubs.forEach(function(st){
+    var c=(st.owner===TR[step].node&&TR[step].next==='END')?' cur':'';
+    s+='<g class="se'+c+'"><rect x="'+(st.x-st.w/2)+'" y="'+(st.y-st.h/2)+'" width="'+st.w+'" height="'+st.h+'" rx="'+st.h/2+'"/><text x="'+st.x+'" y="'+(st.y+3.5)+'" text-anchor="middle">'+st.name+'</text></g>';
+  });
+  Object.keys(L.nodes).forEach(function(id){
+    var p=L.nodes[id],n=nodeById[id],k=kind(n),seen=visits[id]>0,c=TR[step].node===id;
+    var tag=k==='gate'?'GATE':k==='llm'?short(n.model||'')||'MODEL':k==='fx'?'SIDE EFFECT':'';
+    var model=n&&n.role?short(modelFor(n.role)):'';
+    var cls='gn k-'+k+(seen?' seen':' idle')+(c?' cur':'')+(focus===id?' focus':'');
+    s+='<g class="'+cls+'" data-id="'+id+'" tabindex="0" role="button" aria-label="'+id+'"><rect x="'+(p.x-p.w/2)+'" y="'+(p.y-p.h/2)+'" width="'+p.w+'" height="'+p.h+'" rx="8"/>'+
+      '<text class="id" x="'+(p.x-p.w/2+10)+'" y="'+(p.y-3)+'">'+id+'</text>'+
+      '<text class="ty" x="'+(p.x-p.w/2+10)+'" y="'+(p.y+13)+'">'+esc(n.type)+'</text>';
+    var right=k==='llm'?model:(k==='gate'?'GATE':(k==='fx'?'SIDE EFFECT':''));
+    if(right)s+='<text class="tg" x="'+(p.x+p.w/2-8)+'" y="'+(p.y-p.h/2+13)+'" text-anchor="end">'+esc(right)+'</text>';
+    if(visits[id]>1)s+='<g class="cnt"><circle cx="'+(p.x+p.w/2-4)+'" cy="'+(p.y+p.h/2-4)+'" r="9"/><text x="'+(p.x+p.w/2-4)+'" y="'+(p.y+p.h/2-0.5)+'" text-anchor="middle">x'+visits[id]+'</text></g>';
+    s+='</g>';
+  });
+  s+='</svg>';
+  document.getElementById('graphbox').innerHTML=s;
+  document.getElementById('graphinfo').textContent='node highlighted = current step; dashed = edge just chosen';
+}
+function modelFor(role){var m=REG.models.filter(function(x){return x.role===role})[0];return m?m.model:role}
+document.getElementById('graphbox').addEventListener('click',function(e){
+  var g=e.target.closest('.gn');if(!g)return;jumpToNode(g.dataset.id);
+});
+document.getElementById('graphbox').addEventListener('keydown',function(e){
+  if(e.key!=='Enter'&&e.key!==' ')return;var g=e.target.closest('.gn');if(g){e.preventDefault();jumpToNode(g.dataset.id)}
+});
+function jumpToNode(id){
+  var idx=-1;for(var i=step;i<TR.length;i++){if(TR[i].node===id){idx=i;break}}
+  if(idx<0){for(var j=0;j<TR.length;j++){if(TR[j].node===id){idx=j;break}}}
+  if(idx>=0){go(idx)}else{focus=id;render()}
+}
+function scrollGraph(){
+  var box=document.getElementById('graphbox'),p=L.nodes[TR[step].node];if(!p||!box.firstChild)return;
+  var svg=box.firstChild,scale=svg.getBoundingClientRect().height/L.height;
+  var y=p.y*scale;box.scrollTop=Math.max(0,y-box.clientHeight/2);
+}
+
+/* inspector */
+function summarize(v){
+  if(v===null||v===undefined)return 'empty';
+  if(typeof v==='string')return v.length>90?v.slice(0,90)+'...':(v===''?'(empty text)':v);
+  if(typeof v==='boolean'||typeof v==='number')return String(v);
+  if(Array.isArray(v))return v.length+' item'+(v.length===1?'':'s')+(v.length&&typeof v[0]==='string'?': '+v.slice(0,6).join(', ')+(v.length>6?' ...':''):'');
+  var k=Object.keys(v);return '{ '+k.slice(0,6).join(', ')+(k.length>6?' ...':'')+' }';
+}
+function isEmpty(v){return v===undefined||(Array.isArray(v)&&!v.length)||v===''||(v&&typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length)}
+function fieldRow(name,v,changed,extra){
+  var emp=isEmpty(v);
+  return '<details class="field'+(emp?' empty':'')+(changed?' changed':'')+'"><summary><span class="fname">'+esc(name)+'</span><span class="fsum">'+esc(summarize(v))+'</span><span>'+(extra||'')+'</span></summary>'+
+    (emp?'':'<pre class="json">'+esc(JSON.stringify(v,null,2))+'</pre>')+'</details>';
+}
+function renderStep(){
+  var t=TR[step],n=nodeById[t.node],ty=typeByName[n.type],k=kind(n),s='';
+  s+='<div class="sec"><div class="nodehead"><span class="nid">'+esc(t.node)+'</span><span class="tag">'+esc(n.type)+'</span>';
+  if(k==='gate')s+='<span class="tag gate">human gate</span>';
+  if(k==='llm')s+='<span class="tag llm">model: '+esc(t.role)+' = '+esc(t.model)+'</span>';
+  if(k==='fx')s+='<span class="tag fx">side effect</span>';
+  s+='</div><p class="desc">'+esc(ty.description)+'</p>';
+  var ps=Object.keys(n.params||{});
+  if(ps.length){s+='<dl class="kv">'+ps.map(function(p){return '<dt>'+esc(p)+'</dt><dd>'+esc(typeof n.params[p]==='string'?n.params[p]:JSON.stringify(n.params[p]))+'</dd>'}).join('')+'</dl>'}
+  var reads=expandNames(ty.reads||[],n.params),writes=expandNames(ty.writes||[],n.params);
+  Object.keys(ty.writes_if||{}).forEach(function(f){if(n.params&&n.params[f])writes=writes.concat(expandNames(ty.writes_if[f],n.params))});
+  s+='<div class="io"><span>reads</span>'+(reads.length?reads.map(function(x){return '<span class="tag">'+esc(x)+'</span>'}).join(''):'<span class="tag">nothing</span>')+'<span>writes</span>'+writes.map(function(x){return '<span class="tag">'+esc(x)+'</span>'}).join('')+'</div>';
+  var ins=t.insight;if(ins)s+='<div class="insight">'+esc(ins)+'</div>';
+  s+='</div>';
+  if(k==='gate'){
+    s+='<div class="sec"><h3>Paused for a human, then resumed</h3><p style="margin:0 0 8px">'+esc(n.params.prompt)+'</p>'+
+      '<pre class="json">'+esc(JSON.stringify(t.decision,null,2))+'</pre></div>';
+  }
+  var keys=Object.keys(t.delta);
+  s+='<div class="sec"><h3>State written by this step</h3>'+(keys.length?'<div class="fields" style="margin:0 -14px">'+keys.map(function(key){return fieldRow(key,t.delta[key],false)}).join('')+'</div>':'<span style="color:var(--muted)">Nothing. The plan was identical to one already sent.</span>')+'</div>';
+  s+='<div class="sec"><h3>Edge conditions evaluated after this node</h3><table class="t"><thead><tr><th>Edge to</th><th>Rule</th><th>Result</th><th></th></tr></thead><tbody>'+
+    t.conditions.map(function(c){
+      var rule=c.default?'otherwise':c.rule+'('+Object.keys(c.args).map(function(a){return a+'='+c.args[a]}).join(', ')+')';
+      var res=c.default?'<span class="tag">fallback</span>':(c.result?'<span class="tag ok">true</span>':'<span class="tag no">false</span>');
+      return '<tr class="'+(c.chosen?'taken':'')+'"><td class="mono">'+esc(c.to)+'</td><td class="mono">'+esc(rule)+'</td><td>'+res+'</td><td>'+(c.chosen?'taken':'')+'</td></tr>'}).join('')+
+    '</tbody></table><p style="margin:8px 0 0;color:var(--muted);font-size:12.5px">The first true rule wins. If none is true, the one default edge is taken.</p></div>';
+  return s;
+}
+function renderState(){
+  var s=states[step],d=TR[step].delta,names=Object.keys(BP.state),w=writtenAt[step],set=names.filter(function(k){return !isEmpty(s[k])}).length;
+  var h='<div class="sec" style="border-bottom:1px solid var(--line)"><b>'+set+'</b> of <b>'+names.length+'</b> state fields hold a value after step '+(step+1)+'. Highlighted rows changed in this step.</div><div class="fields">';
+  names.forEach(function(k){h+=fieldRow(k,s[k],k in d,w[k]!==undefined?'<span class="tag">step '+(w[k]+1)+'</span>':'<span class="tag">not yet</span>')});
+  return h+'</div>';
+}
+function renderInspector(){
+  var el=document.getElementById('inspector');el.innerHTML=itab==='step'?renderStep():renderState();
+}
+
+function render(){
+  var t=TR[step],s=states[step];
+  document.querySelectorAll('.chip').forEach(function(c,i){c.className='chip k-'+kind(nodeById[TR[i].node])+(i<step?' done':'')+(i===step?' done':'');if(i===step)c.setAttribute('aria-current','step');else c.removeAttribute('aria-current')});
+  var line='Step <b>'+(step+1)+'</b> of '+TR.length+': <b>'+esc(t.node)+'</b> then '+esc(t.next);
+  if(s.plan&&s.capacity)line+=' &nbsp;|&nbsp; plan <b>'+s.plan.points+'</b> of <b>'+s.plan.capacity+'</b> points';
+  document.getElementById('tlinfo').innerHTML=line;
+  renderGraph();renderInspector();scrollGraph();
+}
+
+/* registry tab */
+function refs(list){return list.length?list.map(function(x){var id=x.split('→')[0];return '<span class="ref" data-node="'+esc(id)+'">'+esc(x)+'</span>'}).join(''):'<span style="color:var(--muted)">not used here</span>'}
+document.getElementById('t-nodes').innerHTML='<thead><tr><th>Type</th><th>What it does</th><th>Params</th><th>Reads / writes</th><th>Flags</th><th>Used by nodes</th></tr></thead><tbody>'+
+ REG.node_types.map(function(t){
+  var ps=Object.keys(t.params).map(function(p){return '<span class="tag">'+esc(p)+(t.params[p].required?'*':'')+'</span>'}).join(' ')||'<span style="color:var(--muted)">none</span>';
+  var rw=(t.reads.length?'<div><span style="color:var(--muted)">reads</span> '+t.reads.map(esc).join(', ')+'</div>':'')+'<div><span style="color:var(--muted)">writes</span> '+t.writes.concat(Object.keys(t.writes_if||{}).reduce(function(a,k){return a.concat(t.writes_if[k])},[])).map(esc).join(', ')+'</div>';
+  var fl=(t.pauses?'<span class="tag gate">pauses</span> ':'')+(t.side_effect?'<span class="tag fx">side effect</span> ':'')+(t.model_role?'<span class="tag llm">role: '+esc(t.model_role)+'</span>':'');
+  return '<tr class="'+(t.used_by.length?'':'unused')+'"><td class="mono"><b>'+esc(t.name)+'</b></td><td>'+esc(t.description)+'</td><td>'+ps+'</td><td class="mono">'+rw+'</td><td>'+fl+'</td><td>'+refs(t.used_by)+'</td></tr>'}).join('')+'</tbody>';
+document.getElementById('t-rules').innerHTML='<thead><tr><th>Rule</th><th>Operator</th><th>Reads</th><th>Arguments</th><th>Used by edges</th></tr></thead><tbody>'+
+ REG.rules.map(function(r){
+  var rd=r.field?r.field+(r.counter?' (counter: '+r.counter+')':'')+(r.value!==null&&r.value!==undefined?' = '+r.value:''):'chosen by args'+(r.value!==null&&r.value!==undefined?', equals '+r.value:'');
+  var args=Object.keys(r.args).map(function(a){return '<span class="tag">'+esc(a)+': '+esc(r.args[a])+'</span>'}).join(' ')||'<span style="color:var(--muted)">none</span>';
+  return '<tr class="'+(r.used_by.length?'':'unused')+'"><td class="mono"><b>'+esc(r.name)+'</b></td><td class="mono">'+esc(r.op)+'</td><td class="mono">'+esc(rd)+'</td><td>'+args+'</td><td>'+refs(r.used_by)+'</td></tr>'}).join('')+'</tbody>';
+document.getElementById('t-models').innerHTML='<thead><tr><th>Role (tier)</th><th>Resolves to</th><th>Override with</th><th>Purpose</th><th>Used by nodes</th></tr></thead><tbody>'+
+ REG.models.map(function(m){return '<tr class="'+(m.used_by.length?'':'unused')+'"><td class="mono"><b>'+esc(m.role)+'</b> <span style="color:var(--muted)">'+esc(m.tier||'')+'</span></td><td class="mono">'+esc(m.model)+'</td><td class="mono">'+esc(m.env)+'</td><td>'+esc(m.purpose)+'</td><td>'+refs(m.used_by)+'</td></tr>'}).join('')+'</tbody>';
+document.getElementById('t-settings').innerHTML='<thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody>'+
+ Object.keys(REG.settings).map(function(k){var v=REG.settings[k];return '<tr><td class="mono">'+esc(k)+'</td><td class="mono">'+esc(typeof v==='object'?JSON.stringify(v):v)+'</td></tr>'}).join('')+'</tbody>';
+document.getElementById('view-registry').addEventListener('click',function(e){
+  var r=e.target.closest('.ref');if(!r)return;showView('run');jumpToNode(r.dataset.node);
+});
+
+/* blueprint tab */
+document.getElementById('yaml').textContent=D.blueprint_yaml;
+document.getElementById('copyyaml').onclick=function(){
+  var b=this;try{navigator.clipboard.writeText(D.blueprint_yaml).then(function(){b.textContent='Copied'},function(){b.textContent='Copy blocked'})}catch(e){b.textContent='Copy blocked'}
+  setTimeout(function(){b.textContent='Copy'},1500);
+};
+var CK=[
+ ['Schema','Every node and edge has the required fields; node ids are lowercase names; START and END are reserved.'],
+ ['Node types','Each node type exists in the node registry, and only its listed params are used. Required params are present.'],
+ ['State fields','Every field a node reads or writes, and every rule argument that names a field, is declared in the blueprint state.'],
+ ['Rules','Each rule exists in the rule registry and gets exactly the arguments it declares. Budgets are positive whole numbers.'],
+ ['Model roles','Each model node names a role that exists in the model registry.'],
+ ['Start and defaults','Exactly one edge leaves START. Every node has exactly one default edge, so routing can never dead-end.'],
+ ['Reachability','Every node can be reached from START.'],
+ ['Side effects behind a gate',D.meta.fx_text],
+ ['Loops are budgeted',D.meta.loops_text]
+];
+document.getElementById('vstate').textContent=D.validation_errors.length?D.validation_errors.length+' errors':'0 errors for this blueprint';
+document.getElementById('checks').innerHTML=CK.map(function(c){return '<li><span class="tag ok">pass</span><span><b>'+esc(c[0])+'.</b> '+esc(c[1])+'</span></li>'}).join('');
+
+render();
+})();
+</script>
+</body>
+</html>

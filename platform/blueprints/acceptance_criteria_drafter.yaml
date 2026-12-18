@@ -1,0 +1,71 @@
+# Blueprint for the acceptance-criteria-drafter skill.
+# Code finds the stories, checks each draft and decides what may be written. A mid-tier model only drafts the scenarios.
+# Nothing reaches Jira without two human gates: one to approve or edit the drafts, one to approve the exact write.
+name: acceptance_criteria_drafter
+version: 1
+state:
+  team: str
+  board: int
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  issues: list
+  epics: dict
+  already_drafted: list
+  draft_queue: list
+  min_scenarios: int
+  drafts: dict
+  valid_drafts: dict
+  dropped_drafts: dict
+  fingerprints: dict
+  review_done: bool
+  review_done_by: str
+  approved_keys: list
+  rejected_keys: list
+  edited_drafts: dict
+  write_plan: list
+  skipped_writes: dict
+  write_ok: bool
+  write_ok_by: str
+  written: dict
+  ac_results: dict
+  report_md: str
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: fetch, type: jira_fetch_backlog}
+  - {id: find, type: find_missing_ac, params: {horizon_items: 10, max_drafts: 7}}
+  - id: draft
+    type: llm_text
+    params: {task: draft_criteria, role: drafter, inputs: [issues, epics, draft_queue, min_scenarios], output: drafts}
+  - {id: check, type: check_drafts, params: {require_negative: true}}
+  - id: review_gate
+    type: human_gate
+    params:
+      prompt: "Read each draft. Approve the stories whose criteria are right (edit a scenario first if needed) and reject the rest."
+      key: review_done
+      patch_fields: [approved_keys, rejected_keys, edited_drafts]
+      record_by: true
+  - {id: plan, type: plan_writes, params: {allowed_projects: [MF], heading: Acceptance Criteria, require_negative: true}}
+  - id: write_gate
+    type: human_gate
+    params: {prompt: "This is exactly what would be appended to each story. Approve the Jira write?", key: write_ok, record_by: true}
+  - {id: append, type: jira_append_ac}
+  - {id: report, type: render_ac_report}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: fetch}
+  - {from: fetch, to: report, when: {rule: no_items, args: {field: issues}}}
+  - {from: fetch, to: find, default: true}
+  - {from: find, to: report, when: {rule: no_items, args: {field: draft_queue}}}
+  - {from: find, to: draft, default: true}
+  - {from: draft, to: check, default: true}
+  - {from: check, to: report, when: {rule: no_items, args: {field: valid_drafts}}}
+  - {from: check, to: review_gate, default: true}
+  - {from: review_gate, to: plan, default: true}
+  - {from: plan, to: report, when: {rule: no_items, args: {field: write_plan}}}
+  - {from: plan, to: write_gate, default: true}
+  - {from: write_gate, to: append, when: {rule: flag_true, args: {field: write_ok}}}
+  - {from: write_gate, to: report, default: true}
+  - {from: append, to: report, default: true}
+  - {from: report, to: END, default: true}

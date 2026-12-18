@@ -1,0 +1,46 @@
+# Blueprint for the sla-and-linked-ticket-watch skill.
+# Two lists over the service desk projects, both read-only: (1) open tickets whose Jira SLA clock has breached or is nearly out of time,
+# (2) tickets closed while the linked Bug, Technical Task or Technical Query is still open. Jira's own SLA clock is quoted, never recalculated;
+# a ticket is open until its resolution is set. Code decides (agent/service_desk.py). No model is used. No person is shown.
+# The one outbound action is posting the cards through the project's own Teams sender, after a person approves.
+name: sla_and_linked_ticket_watch
+version: 1
+state:
+  team: str
+  preview: bool
+  ticket_key: str
+  desk: dict
+  desk_error: str
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  items: list
+  notes: list
+  problems: list
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: desk, type: jira_fetch_service_desk}
+  - {id: sla, type: build_sla_items}
+  - {id: closed_links, type: build_closed_link_items}
+  - {id: report, type: render_ops_report, params: {heading: SLA and linked ticket watch}}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "These are the cards as they would be posted. Post them now? The SLA list repeats daily until the ticket is closed; the closed list weekly.", key: send_ok, record_by: true}
+  - {id: post, type: post_project_items}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: desk}
+  - {from: desk, to: sla}
+  - {from: sla, to: closed_links}
+  - {from: closed_links, to: report}
+  - {from: report, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: report, to: END, default: true}
+  - {from: send_gate, to: post, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: post, to: END}

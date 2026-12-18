@@ -29,3 +29,8 @@ Thumbs.db
 
 # Local switch that turns real posting on for the scheduled tasks
 scripts/apply.flag
+# Platform (Agent Studio): local run state, audit trail, unreviewed drafts
+platform/state/
+platform/audit/
+platform/settings/sent_cards*.json
+platform/generated/drafts/

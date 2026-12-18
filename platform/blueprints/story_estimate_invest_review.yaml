@@ -1,0 +1,78 @@
+# Blueprint for the story-estimate-invest-review skill.
+# Code finds the INVEST gaps (the project's own estimate_review.py) and the suggested points from similar finished stories.
+# A model only adds an advisory Negotiable/Valuable view, and only when llm_checks is switched on. Nothing changes in Jira.
+# The one outbound action is a team card, posted once per sprint after a person approves the dry run.
+name: story_estimate_invest_review
+version: 1
+state:
+  team: str
+  board: int
+  sprint_ref: str
+  preview: bool
+  only_key: str
+  llm_checks: bool
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  sprint: dict
+  issues: list
+  points_history: list
+  input_ok: bool
+  in_window: bool
+  window_note: str
+  history: list
+  invest_findings: list
+  items_checked: int
+  scope_keys: list
+  notes: list
+  suggestions: dict
+  few_comparables: dict
+  min_comparables: int
+  judge_queue: list
+  judgment: dict
+  card: dict
+  card_rows: list
+  card_ready: bool
+  report_md: str
+  post_ok: bool
+  post_ok_by: str
+  posted: dict
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: fetch, type: jira_fetch_sprint}
+  - id: input_gate
+    type: human_gate
+    params: {prompt: "No active sprint or no issues found. Say which board or sprint to review, then run again.", key: input_ok}
+  - {id: window, type: sprint_window, params: {trigger_window_days: 1}}
+  - {id: history, type: jira_fetch_history, params: {history_sprints: 6}}
+  - {id: invest, type: invest_review}
+  - {id: similar, type: similar_points, params: {min_comparables: 3, steps_apart_to_flag: 2, size_tolerance: 1}}
+  - {id: pick, type: pick_for_judgment, params: {max_judged: 10}}
+  - id: judge
+    type: llm_text
+    params: {task: invest_judgment, role: drafter, inputs: [issues, judge_queue], output: judgment}
+  - {id: card, type: build_estimate_card, params: {max_rows: 10}}
+  - id: post_gate
+    type: human_gate
+    params: {prompt: "This is the card as it would be posted to the team channel. Post it?", key: post_ok, record_by: true}
+  - {id: post, type: post_card}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: fetch}
+  - {from: fetch, to: input_gate, when: {rule: no_items, args: {field: issues}}}
+  - {from: fetch, to: window, default: true}
+  - {from: input_gate, to: END, default: true}
+  - {from: window, to: history, when: {rule: flag_true, args: {field: in_window}}}
+  - {from: window, to: card, default: true}
+  - {from: history, to: invest, default: true}
+  - {from: invest, to: similar, default: true}
+  - {from: similar, to: pick, when: {rule: flag_true, args: {field: llm_checks}}}
+  - {from: similar, to: card, default: true}
+  - {from: pick, to: judge, default: true}
+  - {from: judge, to: card, default: true}
+  - {from: card, to: post_gate, when: {rule: flag_true, args: {field: card_ready}}}
+  - {from: card, to: END, default: true}
+  - {from: post_gate, to: post, when: {rule: flag_true, args: {field: post_ok}}}
+  - {from: post_gate, to: END, default: true}
+  - {from: post, to: END, default: true}

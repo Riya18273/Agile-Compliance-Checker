@@ -1,0 +1,51 @@
+# Demo override for the operations skills. Merged over the project's DEFAULTS by agent.rules.load_rules.
+team: demo-squad
+metrics:
+  lead_and_cycle_time: true
+  scope_change: true
+  defects_vs_stories: true
+  trend_sprints: 3
+  carry_over_max_pct: 40
+  aging_days: 100
+mom_tracker:
+  root_id: "900"
+  root_type: page
+  categories:
+    Refinement: [Grooming, Refinement]
+    Show and Tell: [Show N Tell, Show and Tell, Sprint Review]
+    Retro: [Retrospective, Retro]
+  lookback_days: 90
+  max_rows_per_category: 8
+retro:
+  evidence_required: true
+  overdue_days_after_sprint_end: 8
+  search_from_days_before_end: 3
+service_desk:
+  projects: [MFSD]
+  types: [Incident Request, Service Request, Query]
+  closed_lookback_days: 30
+  max_rows: 10
+notifications:
+  channels:
+    daily: {name: Demo Daily, webhook_env: DEMO_WEBHOOK_DAILY}
+    weekly: {name: Demo Weekly, webhook_env: DEMO_WEBHOOK_WEEKLY}
+    escalation: {name: Demo Escalation, webhook_env: DEMO_WEBHOOK_ESCALATION}
+schedule:
+  working_days: [Mon, Tue, Wed, Thu, Fri]
+  jobs:
+    sprint_metrics: {channel: weekly, max_posts: 1, trigger_window_days: 7}
+    mom_action_tracker: {channel: weekly, every_days: 7}
+    retro_pending: {channel: daily, every_days: 1}
+    sla_breach_watch:
+      channel: daily
+      max_posts: 5
+      escalation: {channel: escalation, every_days: 2, max_posts: 4}
+      max_rows: 10
+    closed_ticket_open_link: {channel: weekly, every_days: 7, max_rows: 10}
+    qa_compliance: {channel: weekly, max_posts: 1}
+qa:
+  scope: last_closed
+  min_acceptance_criteria: 2
+  max_rows: 12
+waivers:
+  - {rule: qa_defect_untraced, issue: MF-412, until: "2027-01-31", reason: "Found in exploratory testing; the story is not written yet"}

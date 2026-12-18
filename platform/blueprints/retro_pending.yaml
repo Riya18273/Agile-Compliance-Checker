@@ -1,0 +1,46 @@
+# Blueprint for the retro-pending job of the mom-action-tracker skill.
+# A sprint was completed within the last 8 days and the minutes of meeting hold no retro page for it: post "Retro is pending" to the Daily channel
+# until a retro page appears or a person dismisses the reminder. Code decides (agent/runner.py retro_items). No model is used.
+# An unreadable minutes folder is reported as a problem and never reported as "no retro". The one outbound action is the post, after a person approves.
+name: retro_pending
+version: 1
+state:
+  team: str
+  board: int
+  preview: bool
+  sprint_set: dict
+  minutes: list
+  minutes_error: str
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  items: list
+  notes: list
+  problems: list
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: sprints, type: jira_fetch_sprint_set, params: {with_issues: false}}
+  - {id: minutes, type: confluence_fetch_minutes, params: {retro_only: true}}
+  - {id: retro, type: build_retro_item}
+  - {id: report, type: render_ops_report, params: {heading: Retro pending}}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "This is the reminder as it would be posted to the Daily channel. Post it now?", key: send_ok, record_by: true}
+  - {id: post, type: post_project_items}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: sprints}
+  - {from: sprints, to: minutes}
+  - {from: minutes, to: retro}
+  - {from: retro, to: report}
+  - {from: report, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: report, to: END, default: true}
+  - {from: send_gate, to: post, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: post, to: END}

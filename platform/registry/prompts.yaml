@@ -1,0 +1,51 @@
+# Task registry for the generic model node (llm_text). A blueprint names a task; the task fixes what the
+# model is asked and what shape the answer must have. The model only returns text or data, never code,
+# and code (not the model) decides what is checked, approved or written.
+#   kind: text  -> the answer is one non-empty string
+#   kind: json  -> the answer is an object or a list
+tasks:
+  draft_stories:
+    kind: json
+    description: Draft user stories (id, title, persona, points, depends, pdd_ref, criteria with tags) from a requirement.
+    instruction: >
+      You turn one requirement section into small user stories. Return a list of stories, each with id, title, persona,
+      points, depends, pdd_ref and criteria (each criterion has a tag happy, rule or negative, and Given/When/Then text).
+      Include at least one negative case. If check_failures are given, fix exactly those failures.
+  scope_summary:
+    kind: text
+    description: Write the plan summary text for the product owner. Text only, no figures changed.
+    instruction: >
+      Write a short summary of the release plan for a product owner. Use only the numbers in the plan.
+      Never change a date, a point total or the scope.
+  sprint_goals:
+    kind: json
+    description: One short goal per sprint, as an object keyed by sprint number.
+    instruction: >
+      Give each sprint one short goal sentence based on the epics of its stories. Return an object keyed by sprint number.
+  ac_review:
+    kind: json
+    description: Judge whether each queued story has a negative case in its acceptance criteria. Advisory.
+    instruction: >
+      For each story, say whether its acceptance criteria include a negative case. Return an object keyed by story key,
+      each with negative_case (true or false) and reason (one sentence). You advise. You never change a verdict.
+  coach_summary:
+    kind: text
+    description: A short summary a coach can read aloud. It cannot change a finding or the verdict.
+    instruction: >
+      Summarise the sprint planning findings in three sentences a coach can read aloud. Use only the counts and rules given.
+  draft_criteria:
+    kind: json
+    description: Draft Given/When/Then scenarios for each story that has none, as an object keyed by story key.
+    instruction: >
+      For each story, write acceptance criteria as scenarios. Return an object keyed by story key, each with a list
+      scenarios; every scenario has given, when, then and negative (true for a failure or rejection case).
+      Write at least the minimum number of scenarios asked for and include at least one negative case.
+      Use only the story title, description and epic you are given. Do not invent systems or limits.
+  invest_judgment:
+    kind: json
+    description: Advisory yes or no, with one sentence, on whether each story is Negotiable and Valuable. For discussion only.
+    instruction: >
+      For each story, judge two INVEST letters that code cannot check. Negotiable: the story states a need and leaves room to discuss
+      the solution, instead of prescribing it. Valuable: the story says who benefits and why. Return an object keyed by story key, each with
+      negotiable and valuable, each {ok: true or false, reason: one sentence}. Use only the story text you are given. If the text is too
+      short to judge, set ok to true and say so in the reason. You advise; you never change a gap or a number.

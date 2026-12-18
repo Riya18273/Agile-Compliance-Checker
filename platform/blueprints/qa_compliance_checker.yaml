@@ -1,0 +1,46 @@
+# Blueprint for the QA compliance checker.
+# Checks the last completed sprint (or the active one, qa.scope) against the project's QA model: each story has its test sub-tasks (TCC, TCE) and they are
+# finished before the story is done, a done story has no open defect, defects can be reproduced and are owned and linked, stories have criteria to test against.
+# A story marked [NO-QA] is exempt and listed, never hidden. Code decides every finding; no model is used. Reads are read-only.
+# The one outbound action is posting the card through the project's own Teams sender (job qa_compliance), after a person approves.
+name: qa_compliance_checker
+version: 1
+state:
+  team: str
+  board: int
+  preview: bool
+  sprint_set: dict
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  qa: dict
+  items: list
+  notes: list
+  problems: list
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: sprints, type: jira_fetch_sprint_set}
+  - {id: qa_checks, type: qa_compliance_checks}
+  - {id: card, type: build_qa_items}
+  - {id: report, type: render_qa_report, params: {heading: QA compliance}}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "This is the QA compliance card as it would be posted. Post it now? The project's sender posts it once per sprint.", key: send_ok, record_by: true}
+  - {id: post, type: post_project_items}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: sprints}
+  - {from: sprints, to: qa_checks}
+  - {from: qa_checks, to: card}
+  - {from: card, to: report}
+  - {from: report, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: report, to: END, default: true}
+  - {from: send_gate, to: post, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: post, to: END}
