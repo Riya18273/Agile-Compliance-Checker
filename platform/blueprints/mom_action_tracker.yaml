@@ -1,0 +1,42 @@
+# Blueprint for the mom-action-tracker skill.
+# Reads the team's minutes of meeting in Confluence and lists the open action items once a week, with the owner and due date when the notes mention them
+# ("Not mentioned" otherwise). The reading is code (agent/mom_tracker.py, mom_items in agent/runner.py). No model is used. Nobody is counted or ranked.
+# Reads are read-only. The one outbound action is posting the card through the project's own Teams sender, after a person approves.
+name: mom_action_tracker
+version: 1
+state:
+  team: str
+  preview: bool
+  minutes: list
+  minutes_error: str
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  items: list
+  notes: list
+  problems: list
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: minutes, type: confluence_fetch_minutes}
+  - {id: actions, type: build_mom_item}
+  - {id: report, type: render_ops_report, params: {heading: MoM action items}}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "This is the weekly action-item reminder as it would be posted. Post it now?", key: send_ok, record_by: true}
+  - {id: post, type: post_project_items}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: minutes}
+  - {from: minutes, to: actions}
+  - {from: actions, to: report}
+  - {from: report, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: report, to: END, default: true}
+  - {from: send_gate, to: post, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: post, to: END}

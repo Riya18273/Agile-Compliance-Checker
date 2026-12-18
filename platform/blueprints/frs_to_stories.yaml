@@ -1,0 +1,43 @@
+# Blueprint for the FRS-to-Stories process. Same shape as the hand-written
+# frs_graph.py for the first slice; the difference is that this file is the
+# source. Developers, QA and POs edit this, not Python.
+name: frs_to_stories
+version: 1
+state:
+  pdd_section: str
+  missing_parts: list
+  stories: list
+  check_failures: list
+  rewrites: int
+  approved: bool
+  ranked_ids: list
+  jira_keys: dict
+nodes:
+  - {id: ingest, type: load_pdd}
+  - id: template
+    type: template_check
+    params:
+      sections: [purpose, scope, actors, functional requirements, business rules, non-functional requirements, assumptions, dependencies]
+  - id: assumptions_gate
+    type: human_gate
+    params: {prompt: Confirm or amend the assumptions before stories are written.}
+  - {id: write, type: llm_text, params: {task: draft_stories, role: drafter, inputs: [pdd_section, check_failures], output: stories}}
+  - {id: criteria, type: story_checks}
+  - {id: rank, type: rank_dependencies}
+  - id: publish_gate
+    type: human_gate
+    params: {prompt: Approve writing these stories to Jira.}
+  - {id: publish, type: publish_jira}
+edges:
+  - {from: START, to: ingest}
+  - {from: ingest, to: template}
+  - {from: template, to: assumptions_gate, when: {rule: missing_parts_present}}
+  - {from: template, to: write, default: true}
+  - {from: assumptions_gate, to: write}
+  - {from: write, to: rank}
+  - {from: rank, to: criteria}
+  - {from: criteria, to: write, when: {rule: check_failures_within_budget, args: {budget: 2}}}
+  - {from: criteria, to: publish_gate, default: true}
+  - {from: publish_gate, to: publish, when: {rule: approved}}
+  - {from: publish_gate, to: END, default: true}
+  - {from: publish, to: END}

@@ -1,0 +1,150 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Compliance Agent</title>
+<style>
+:root{--bg:#f5f7fa;--surface:#fff;--soft:#f8fafc;--fg:#0f1b2d;--mut:#586579;--faint:#8793a5;--line:#e3e8ef;--line2:#cfd7e2;--brand:#1d4ed8;--brand-ink:#fff;--brand-soft:#e8eefc;
+--ok:#0f7a4a;--ok-soft:#e3f5ec;--warn:#9a5b00;--warn-soft:#fdf1dc;--bad:#b42318;--bad-soft:#fde8e6;--shadow:0 1px 2px rgba(15,27,45,.06),0 1px 3px rgba(15,27,45,.04)}
+@media(prefers-color-scheme:dark){:root{--bg:#0b121c;--surface:#121b28;--soft:#16202f;--fg:#e8edf5;--mut:#9aa7ba;--faint:#74829a;--line:#243044;--line2:#33425a;--brand:#6c9bff;--brand-ink:#08111f;--brand-soft:#16253f;
+--ok:#4fd199;--ok-soft:#10281f;--warn:#f0b35a;--warn-soft:#2c2111;--bad:#ff8f84;--bad-soft:#2f1613;--shadow:none}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.55 -apple-system,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:28px;height:56px;padding:0 28px;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;color:var(--fg)}.brand:hover{text-decoration:none}.logo{width:26px;height:26px;border-radius:7px;background:var(--brand);display:grid;place-items:center}
+header nav{display:flex;gap:4px;height:100%}header nav a{display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--mut);font-weight:550;border-bottom:2px solid transparent;margin-bottom:-1px;height:100%}header nav a:hover{color:var(--fg);text-decoration:none}header nav a.on{color:var(--fg);border-color:var(--brand)}
+.n{background:var(--warn);color:#fff;font-size:11px;border-radius:99px;padding:0 7px;font-weight:650}.sp{flex:1}.who{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:12.5px;white-space:nowrap}.who input{width:160px}
+main{max-width:1040px;margin:0 auto;padding:30px 28px 80px}h1{margin:0 0 6px;font-size:24px;letter-spacing:-.015em;font-weight:650}h2{font-size:16px;margin:0 0 10px;font-weight:650}h3{font-size:14.5px;margin:0 0 6px;font-weight:650}.lead{color:var(--mut);margin:0 0 22px;max-width:720px}
+.crumb{color:var(--faint);font-size:12.5px;margin-bottom:8px}.mut{color:var(--mut)}.small{font-size:12.5px}.faint{color:var(--faint)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:22px;margin-bottom:18px}.card.flush{padding:0;overflow:hidden}
+table{border-collapse:collapse;width:100%}th{text-align:left;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);padding:10px 18px;background:var(--soft);border-bottom:1px solid var(--line);font-weight:650}td{padding:14px 18px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
+.name{font-weight:650;font-size:14.5px}td .sub{color:var(--mut);font-size:13px;margin-top:2px;max-width:430px}
+button{font:inherit;font-weight:600;padding:8px 16px;border-radius:8px;border:1px solid var(--line2);background:var(--surface);color:var(--fg);cursor:pointer}button:hover{background:var(--soft)}
+button.p{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}button.p:hover{filter:brightness(1.08)}button.g{background:var(--ok);color:#fff;border-color:var(--ok)}button.g:hover{filter:brightness(1.08)}button:disabled{opacity:.45;cursor:not-allowed;filter:none}button.q{padding:5px 14px}
+input[type=text],input[type=number]{font:inherit;width:100%;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);color:var(--fg)}textarea{font:12.5px ui-monospace,Consolas,monospace;width:100%;min-height:80px;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);color:var(--fg)}
+label.l{display:block;margin:14px 0 5px;color:var(--mut);font-size:12.5px;font-weight:600}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 18px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.seg label{padding:8px 16px;cursor:pointer;font-weight:600;background:var(--surface);color:var(--mut)}.seg input{display:none}.seg label:has(input:checked){background:var(--brand-soft);color:var(--brand)}.seg label:has(input:disabled){opacity:.5;cursor:not-allowed}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--faint)}.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;background:var(--soft);color:var(--mut);border:1px solid var(--line)}.tag.ok{color:var(--ok);background:var(--ok-soft);border-color:transparent}.tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}.tag.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}.tag.live{color:var(--bad);background:var(--bad-soft);border-color:transparent}
+.banner{border-radius:10px;padding:12px 16px;margin:0 0 18px;display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px solid}.banner.warn{background:var(--warn-soft);color:var(--warn);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}.banner.bad{background:var(--bad-soft);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}.banner.ok{background:var(--ok-soft);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}.banner.info{background:var(--brand-soft);color:var(--brand);border-color:transparent}
+.facts{display:grid;grid-template-columns:110px 1fr;gap:6px 14px;margin:0 0 22px;max-width:760px}.facts dt{color:var(--faint);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;padding-top:2px}.facts dd{margin:0}
+.steps{display:flex;margin:4px 0 24px}.st{flex:1;color:var(--faint)}.st:last-child{flex:0 0 auto;min-width:150px}.st .c{display:flex;align-items:center;gap:8px;margin-bottom:8px}.st u{flex:1;height:2px;background:var(--line);margin-right:10px}.st.done u{background:var(--ok)}
+.st i{width:28px;height:28px;border-radius:50%;border:2px solid var(--line2);display:grid;place-items:center;font-style:normal;font-weight:650;font-size:12.5px;background:var(--surface);flex:none}.st b{display:block;font-size:13px;color:var(--mut)}.st span{font-size:12px;display:block;max-width:170px}
+.st.done i{background:var(--ok);border-color:var(--ok);color:#fff}.st.done b{color:var(--fg)}.st.now i{border-color:var(--warn);color:var(--warn);box-shadow:0 0 0 4px var(--warn-soft)}.st.now b{color:var(--fg)}.st.bad i{background:var(--bad);border-color:var(--bad);color:#fff}.st.skip i{border-style:dashed}
+.rh{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.head{font-size:18px;font-weight:650;display:flex;align-items:center}.head .dot{width:11px;height:11px}
+.fnd{margin:0 0 18px}.fnd p{margin:4px 0 10px;color:var(--mut)}.fnd .tw{border:1px solid var(--line);border-radius:10px;overflow:auto;margin:6px 0 14px}.fnd th,.fnd td{padding:9px 14px;font-size:13px}.hot{color:var(--bad);font-weight:700}
+.list{margin:6px 0 14px;padding-left:20px;color:var(--mut)}.list.w{color:var(--warn)}
+.notify{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-left:5px solid var(--warn);border-radius:12px;padding:20px;margin-top:6px;background:var(--surface)}.notify.plain{border-left-color:var(--brand);border-color:var(--line)}.notify p{margin:4px 0}
+.out{border-radius:10px;padding:14px 16px;border:1px solid;margin-top:6px}.out.ok{background:var(--ok-soft);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}.out.muted{background:var(--soft);color:var(--mut);border-color:var(--line)}.out.bad{background:var(--bad-soft);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}.out ul{margin:6px 0 0;padding-left:18px}
+details{margin-top:18px}summary{cursor:pointer;color:var(--mut);font-weight:600;font-size:13px}details .in{margin-top:12px}code{background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12px}pre{margin:6px 0;white-space:pre-wrap;word-break:break-word;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px}
+.md table{display:block;overflow:auto;margin:8px 0;font-size:12.5px}.md th,.md td{border:1px solid var(--line);padding:6px 10px;font-size:12.5px;text-transform:none;letter-spacing:0;color:var(--fg);background:transparent}.md th{background:var(--soft);font-weight:650}.md h2,.md h3{font-size:14px;margin:12px 0 4px}.md p{margin:4px 0}.md ul{margin:4px 0;padding-left:20px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:0 0 18px}.tabs a{padding:9px 16px;color:var(--mut);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}.tabs a.on{color:var(--brand);border-color:var(--brand)}.tabs a:hover{text-decoration:none}
+.hl{list-style:none;margin:0;padding:0}.hl li{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.hl li:last-child{border:0}.mk{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;color:#fff;flex:none;margin-top:1px}.mk.y{background:var(--ok)}.mk.n{background:var(--bad)}.mk.o{background:var(--faint)}
+.empty{padding:44px;text-align:center;color:var(--mut)}
+@media(max-width:800px){header{gap:12px;padding:0 14px}.who label,.who .b{display:none}main{padding:20px 14px 60px}.steps{flex-direction:column;gap:12px}.st:not(:last-child):after{display:none}th:nth-child(2),td:nth-child(2){display:none}}
+</style></head><body>
+<header><a class="brand" href="#/"><span class="logo"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>Compliance Agent</a>
+<nav id="nav"></nav><span class="sp"></span><div class="who"><label for="approver">Approver</label><input type="text" id="approver" placeholder="Your name" autocomplete="off"><a class="b" id="bld" href="#" title="For the people who build agents">Builder ↗</a></div></header>
+<main id="page"></main>
+<script>
+const T=new URLSearchParams(location.search).get('t')||'';
+let BP=[],RUNS=[],HEALTH=null,RUN=null,RT=0;
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Studio-Token':T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(r.status==403)throw new Error(j.error);return j}
+const ago=s=>{if(!s)return'';const m=Math.round((Date.now()-new Date(s))/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const go=h=>{location.hash='#/'+h},tone=t=>t=='muted'?'':t||'';
+const dotted=(t,txt)=>`<span class="dot ${esc(tone(t))}"></span>${esc(txt)}`,modeTag=m=>`<span class="tag ${m=='live'?'live':''}">${m=='live'?'Live data':'Demo data'}</span>`;
+/* ---------- boot ---------- */
+async function init(){$('#bld').href='/builder?t='+encodeURIComponent(T);$('#approver').value=localStorage.getItem('approver')||'';$('#approver').oninput=e=>localStorage.setItem('approver',e.target.value);
+ try{BP=await api('/api/blueprints')}catch(e){$('#page').innerHTML='<div class="banner bad">'+esc(e.message)+' Open the address printed in the terminal: it contains ?t=…</div>';return}
+ window.onhashchange=route;route()}
+async function refresh(){try{RUNS=await api('/api/runs')}catch(e){}}
+function nav(){const w=RUNS.filter(r=>r.status=='paused').length,c=(location.hash.split('/')[1]||'');const A=(h,t,x='')=>`<a href="#/${h}" class="${c==h||(h==''&&(c=='check'||c=='run'))||(h=='activity'&&c=='activity')?'on':''}">${t}${x}</a>`;
+ $('#nav').innerHTML=A('','Checks',w?`<span class="n">${w}</span>`:'')+A('activity','Activity')+A('connections','Connections')}
+async function route(){const my=++RT,h=location.hash.replace(/^#\//,'').split('/');await refresh();if(my!=RT)return;nav();
+ ({'':vChecks,check:()=>vCheck(h[1]),run:()=>vRun(h[1]),activity:()=>vActivity(h[1]),connections:vConn}[h[0]]||vChecks)();window.scrollTo(0,0)}
+/* ---------- checks ---------- */
+async function vChecks(){const my=RT;if(!HEALTH)try{HEALTH=await api('/api/health')}catch(e){}if(my!=RT)return;
+ const L=BP.filter(b=>b.launchable&&b.purpose=='check'),A=BP.filter(b=>b.launchable&&b.purpose=='author'),wait=RUNS.filter(r=>r.status=='paused'),miss=HEALTH?HEALTH.required_missing:null;
+ const w=wait.length?`<div class="banner warn"><span><b>${wait.length} ${wait.length>1?'checks are':'check is'} waiting for your approval.</b> Nothing is sent until you approve.</span><button class="q" onclick="go('run/${wait[0].id}')">Review</button></div>`:'';
+ $('#page').innerHTML=`<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>Compliance checks</h1><p class="lead">Run a check, review what it found, and notify the team in Teams once you approve.</p></div>
+ <a href="#/connections" class="tag ${miss===0?'ok':miss?'warn':''}" style="margin-top:6px">${miss===0?'Live data ready':miss?'Live data: '+miss+' setting'+(miss>1?'s':'')+' missing · demo data works':''}</a></div>${w}
+ <div class="card flush"><table><tr><th>Check</th><th>Notifies</th><th>Last result</th><th></th></tr>${L.map(b=>{const r=RUNS.find(x=>x.agent==b.name);return `<tr class="click" onclick="go('${r&&r.status=='paused'?'run/'+r.id:'check/'+b.name}')"><td><div class="name">${esc(b.title)}</div><div class="sub">${esc(b.checks)}</div></td><td class="small mut" style="max-width:240px">${esc(b.notifies)}</td>
+  <td class="small">${r?`<div>${dotted(r.tone,r.headline)}</div><div class="faint">${esc(ago(r.started))} · ${r.mode=='live'?'live':'demo'} · ${esc(r.outcome)}</div>`:'<span class="faint">Not run yet</span>'}</td>
+  <td style="text-align:right;white-space:nowrap">${r&&r.status=='paused'?'<button class="p q">Review</button>':'<button class="q">Run</button>'}</td></tr>`}).join('')}</table></div>
+ ${A.length?`<p class="small faint">Drafting agents (they write something for a person to review): ${A.map(b=>`<a href="#/check/${b.name}">${esc(b.title)}</a>`).join(' · ')}</p>`:''}`}
+/* ---------- one check ---------- */
+function vCheck(name){const b=BP.find(x=>x.name==name&&x.launchable);if(!b){$('#page').innerHTML='<div class="empty card">That check does not exist.</div>';return}
+ if(RUN&&RUN.agent!=name)RUN=null;const prev=RUNS.filter(r=>r.agent==name).slice(0,3),f=b.inputs.filter(i=>i.type!='bool'),bools=b.inputs.filter(i=>i.type=='bool'),ck=b.purpose=='check';
+ $('#page').innerHTML=`<div class="crumb"><a href="#/">Checks</a> / ${esc(b.title)}</div><h1>${esc(b.title)}</h1>
+ <dl class="facts"><dt>${ck?'Checks':'Does'}</dt><dd>${esc(b.checks)}</dd><dt>Notifies</dt><dd>${esc(b.notifies)}</dd></dl>
+ <div class="card"><h2>Run this ${ck?'check':'agent'}</h2><div class="seg"><label><input type="radio" name="mode" value="demo" checked onchange="modeChg()">Demo data</label><label><input type="radio" name="mode" value="live" onchange="modeChg()" ${b.live?'':'disabled'}>Live data</label></div>
+  <div class="small mut" style="margin-top:8px" id="mhelp"></div>
+  <div id="live" style="display:none"><div class="fields">${f.map(i=>`<div><label class="l" for="in_${i.key}">${esc(i.label)}</label><input id="in_${i.key}" type="${i.type=='number'?'number':'text'}" value="${esc(i.default)}"></div>`).join('')}</div>
+   ${bools.map(i=>`<div class="row" style="margin-top:14px"><input type="checkbox" id="in_${i.key}" ${i.default?'checked':''}><label for="in_${i.key}">${esc(i.label)}</label></div>`).join('')}
+   ${ck&&b.posts?`<div class="row" style="margin-top:16px"><input type="checkbox" id="o_post"><label for="o_post">${b.generic?`<b>Allow changes in outside systems</b> <span class="mut">${esc(b.post_label||'')} Unticked, the agent shows what it would send and changes nothing.</span>`:`<b>Allow notifying Teams</b> <span class="mut">after I approve. Unticked, the check reads real data and never contacts Teams.</span>`}</label></div>`:''}</div>
+  <div style="margin-top:20px"><button class="p" id="go" onclick="launch('${b.name}')">Run ${ck?'check':'agent'}</button></div><div id="msg"></div></div>
+ <div id="result"></div>${prev.length?`<h2 style="margin-top:26px">Earlier runs</h2><div class="card flush"><table>${prev.map(r=>`<tr class="click" onclick="go('run/${r.id}')"><td>${esc(ago(r.started))} ${modeTag(r.mode)}</td><td>${dotted(r.tone,r.headline)}</td><td class="small mut">${esc(r.outcome)}</td></tr>`).join('')}</table></div>`:''}`;modeChg();if(RUN)drawResult()}
+const GEN_=()=>(BP.find(x=>x.name==(location.hash.split('/')[2]||''))||{}).generic;
+function modeChg(){const m=document.querySelector('input[name=mode]:checked')?.value;$('#live').style.display=(m=='live'||GEN_())?'block':'none';
+ $('#mhelp').textContent=GEN_()?(m=='live'?'Calls the real services this agent uses. It changes something only after you approve and tick the box below.':'Sample answers built into the agent. No outside service is contacted.'):m=='live'?'Reads your real Jira and Confluence. It never changes them.':'Sample data built into the agent. Nothing real is read and nothing is sent.'}
+async function launch(name){const b=BP.find(x=>x.name==name),mode=document.querySelector('input[name=mode]:checked').value,inp={};
+ if(mode=='live'||b.generic)b.inputs.forEach(i=>{const e=$('#in_'+i.key);inp[i.key]=i.type=='bool'?e.checked:i.type=='number'?Number(e.value):e.value});
+ $('#go').disabled=true;$('#msg').innerHTML='<div class="banner info" style="margin-top:14px">Running the check…</div>';
+ const r=await api('/api/run',{agent:name,mode,inputs:inp,options:{post:!!$('#o_post')?.checked}});$('#go').disabled=false;
+ if(r.error){$('#msg').innerHTML='<div class="banner bad" style="margin-top:14px">'+esc(r.error)+'</div>';return}$('#msg').innerHTML='';RUN=r;await refresh();nav();drawResult();$('#result').scrollIntoView({behavior:'smooth',block:'start'})}
+/* ---------- a result ---------- */
+function stepper(r){const p=r.status=='paused',f=r.status=='failed',d=r.status=='done',sent=/^(Sent|Demo|Dry|Already)/.test(r.outcome),none=r.outcome=='Nothing to send';
+ const S=(c,n,t,s,last)=>`<div class="st ${c}"><div class="c"><i>${c=='done'?'✓':c=='bad'?'!':n}</i>${last?'':'<u></u>'}</div><b>${t}</b><span>${esc(s)}</span></div>`;
+ return '<div class="steps">'+S(f?'bad':'done',1,'Check',f?'Could not run':'Finished')+S(f?'':p?'now':'done',2,'Review',p?'You are here':f?'':'Reviewed')+S(d?(sent?'done':'skip'):'',3,((BP.find(x=>x.name==r.agent)||{}).generic?'Act':'Notify Teams'),d?(none?'Nothing to send':r.outcome):'After you approve',1)+'</div>'}
+const cell=v=>{v=String(v??'');return v.startsWith('!!')?`<span class="hot">${esc(v.slice(2))}</span>`:esc(v)};
+const tbl=(c,rows)=>rows&&rows.length?`<div class="tw"><table>${c&&c.length?'<tr>'+c.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>':''}${rows.map(r=>'<tr>'+r.map(x=>'<td>'+cell(x)+'</td>').join('')+'</tr>').join('')}</table></div>`:'';
+function findings(r){if(!r.cards.length)return r.report_md?`<div class="md fnd">${md(r.report_md)}</div>`:'';
+ return r.cards.map(c=>{const T=c.tables.filter(t=>t.rows.length),main=tbl(c.columns,c.rows);
+  return `<div class="fnd"><h3>${esc(c.title)}</h3>${c.text?`<p>${esc(c.text)}</p>`:''}${T.map(t=>`${t.heading?`<h3 style="margin-top:10px">${esc(t.heading)}</h3>`:''}${tbl(t.columns,t.rows)}`).join('')}${T.length&&main?`<details><summary>Summary by check</summary><div class="in">${main}</div></details>`:main}</div>`}).join('')}
+function drawResult(){const r=RUN,b=BP.find(x=>x.name==r.agent);if(!b||!$('#result'))return;const ck=b.purpose=='check';
+ let h=`<div class="card"><div class="rh"><div class="head">${dotted(r.tone,r.headline)}</div><div class="row">${modeTag(r.mode)}<span class="faint small">${esc(ago(r.started))}</span></div></div>${stepper(r)}`;
+ if(r.error)h+=`<div class="banner bad">${esc(r.error)}</div>`;
+ if(r.problems.length)h+=`<h3>Could not be read</h3><ul class="list w">${r.problems.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`;
+ h+=findings(r);
+ if(r.notes.length)h+=`<ul class="list small">${r.notes.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`;
+ if(r.pending)h+=notify(r,b,ck);
+ else if(r.status=='done')h+=outcome(r);
+ h+=`<details><summary>Technical details</summary><div class="in small"><div class="mut">Run <code>${esc(r.id)}</code> · ${esc(r.mode)} · started ${esc(ago(r.started))}${r.by?' · approved by '+esc(r.by):''} · <a href="/builder?t=${encodeURIComponent(T)}#/blueprint/${esc(r.agent)}">open in the Builder</a></div>
+  ${r.events.map((e,i)=>`<div style="margin-top:8px"><b>${i+1}. ${esc(e.node)}</b> <span class="mut">wrote ${Object.keys(e.writes).map(esc).join(', ')||'nothing'}</span></div>`).join('')}
+  ${r.report_md&&r.cards.length?`<h3 style="margin-top:14px">Full report</h3><div class="md">${md(r.report_md)}</div>`:''}</div></details></div>`;
+ $('#result').innerHTML=h}
+function notify(r,b,ck){const gen=!!b.generic,p=r.pending,pf=p.patch_fields||[],what=gen?(r.mode=='live'?(r.posting?'<b>This can change an outside system.</b> '+esc(b.post_label||''):'Dry run: nothing will be changed, because "Allow changes in outside systems" was not ticked.'):'Demo data: no outside system is contacted.'):r.mode=='live'?(r.posting?'<b>This will post to Teams.</b>':'Dry run: Teams will not be contacted, because "Allow notifying Teams" was not ticked.'):'Demo data: nothing leaves this computer.';
+ return `<div class="notify ${ck?'':'plain'}"><h3>${gen?'Approve this step?':ck?'Notify the team in Teams?':'Your approval is needed'}</h3><p class="mut">${esc(ck||gen?(gen?p.prompt:b.notifies):p.prompt)}</p>${gen&&b.notifies?`<p class="small mut">${esc(b.notifies)}</p>`:''}<p class="small">${what}</p>
+ <label class="l" for="by">Your name (kept in the audit record)</label><input type="text" id="by" value="${esc(localStorage.getItem('approver')||'')}" style="max-width:320px">
+ ${p.can_revise?'<label class="l" for="fb">Feedback, if you decline</label><input type="text" id="fb">':''}
+ ${pf.length?`<details style="margin-top:10px"><summary>Advanced: change fields (${pf.map(esc).join(', ')})</summary><div class="in"><textarea id="patch" placeholder='{"${esc(pf[0])}": …}'></textarea></div></details>`:''}
+ <div class="row" style="margin-top:16px"><input type="checkbox" id="rev" onchange="gate()"><label for="rev">${gen?'I have reviewed what is about to happen':'I have reviewed the findings above'}</label></div>
+ <div class="row" style="margin-top:16px"><button class="g" id="appr" disabled onclick="decide(true)">${gen?'Approve and run':ck?'Approve and notify Teams':'Approve'}</button><button onclick="decide(false)">${gen?'Decline':ck?"Don't notify":'Decline'}</button></div><div id="gmsg"></div></div>`}
+const gate=()=>{const a=$('#appr');if(a)a.disabled=!($('#rev').checked&&$('#by').value.trim())};
+document.addEventListener('input',e=>{if(e.target.id=='by')gate()});
+async function decide(ok){const p=RUN.pending,by=$('#by').value.trim();if(ok&&!by){$('#gmsg').innerHTML='<div class="banner bad" style="margin-top:12px">Enter your name first. It goes into the audit record.</div>';return}
+ const d={[p.key]:ok,by:by||'unnamed'};if($('#fb')?.value)d.feedback=$('#fb').value;localStorage.setItem('approver',by);$('#approver').value=by;
+ const t=$('#patch')?.value.trim();if(t){try{d.patch=JSON.parse(t)}catch(e){$('#gmsg').innerHTML='<div class="banner bad" style="margin-top:12px">The JSON is not valid: '+esc(e.message)+'</div>';return}}
+ const r=await api('/api/resume',{run:RUN.id,decision:d});if(r.error){$('#gmsg').innerHTML='<div class="banner bad" style="margin-top:12px">'+esc(r.error)+'</div>';return}RUN=r;await refresh();nav();drawResult()}
+function outcome(r){let l='';try{const L=JSON.parse(r.result.sent||'null');if(Array.isArray(L))l='<ul>'+L.map(i=>'<li>'+esc(i.result||i.action||JSON.stringify(i))+'</li>').join('')+'</ul>'}catch(e){}
+ const t=r.outcome_tone=='ok'?'ok':r.outcome_tone=='bad'?'bad':'muted';if(t!='ok')l='';return `<div class="out ${t}"><b>${esc(r.outcome)}</b>${r.by?' · decided by '+esc(r.by):''}${l}${r.result.posted?'<div>'+esc(r.result.posted)+'</div>':''}</div>`}
+async function vRun(id){const my=RT,r=await api('/api/run/'+id);if(my!=RT)return;if(r.error){$('#page').innerHTML='<div class="empty card">Unknown run.</div>';return}RUN=r;const b=BP.find(x=>x.name==r.agent);
+ $('#page').innerHTML=`<div class="crumb"><a href="#/">Checks</a> / <a href="#/check/${esc(r.agent)}">${esc(b?b.title:r.agent)}</a> / run</div><h1>${esc(b?b.title:r.agent)}</h1><dl class="facts"><dt>Notifies</dt><dd>${esc(b?b.notifies:'')}</dd></dl><div id="result"></div>`;drawResult()}
+/* ---------- activity ---------- */
+const EV={launched:'Check started',waiting:'Waiting for approval',decision:'Decision',finished:'Finished',restored:'Studio restarted',refused:'Approval refused',purged:'Old runs removed',not_saved:'Run not saved'};
+async function vActivity(tab){const my=RT;tab=tab||'runs';
+ $('#page').innerHTML=`<h1>Activity</h1><p class="lead">What was checked, what was found, who approved, and what was sent.</p><div class="tabs"><a href="#/activity" class="${tab=='runs'?'on':''}">Checks run</a><a href="#/activity/audit" class="${tab=='audit'?'on':''}">Audit trail</a></div><div id="ab"></div>`;
+ if(tab=='audit'){const L=await api('/api/audit?limit=200');if(my!=RT)return;
+  $('#ab').innerHTML='<div class="card flush">'+(L.length?`<table><tr><th>Time (UTC)</th><th>Event</th><th>Check</th><th>Who</th><th>Detail</th></tr>${L.map(r=>`<tr><td class="small">${esc(r.ts.replace('T',' ').replace('+00:00',''))}</td><td><b>${esc(EV[r.event]||r.event)}</b></td><td class="small">${esc((BP.find(b=>b.name==r.agent)||{}).title||r.agent||'')}</td><td class="small">${esc(r.by||'')}</td><td class="small mut">${esc(r.event=='decision'?(r.approved?'Approved':'Declined'):r.event=='finished'?r.status+(r.error?' · '+r.error:''):r.event=='restored'?r.runs+' runs restored, '+r.waiting_for_approval+' waiting':r.event=='refused'?r.reason:'')}</td></tr>`).join('')}</table>`:'<div class="empty">No events yet.</div>')+'</div><p class="small faint">An append-only file next to the agent. It never holds a key, a token or a webhook address.</p>';return}
+ $('#ab').innerHTML='<div class="card flush">'+(RUNS.length?`<table><tr><th>When</th><th>Check</th><th>Result</th><th>Notification</th><th>Approved by</th></tr>${RUNS.map(r=>`<tr class="click" onclick="go('run/${r.id}')"><td class="small">${esc(ago(r.started))}<div>${modeTag(r.mode)}</div></td><td><b>${esc(r.title)}</b></td><td class="small">${dotted(r.tone,r.headline)}</td><td class="small">${dotted(r.outcome_tone,r.outcome)}</td><td class="small">${esc(r.by||'—')}</td></tr>`).join('')}</table>`:'<div class="empty">Nothing has been run yet.</div>')+'</div>'}
+/* ---------- connections ---------- */
+const GT={'Project':'Project files','Jira (read-only)':'Jira (read only)','Confluence (read-only)':'Confluence (read only)','Python':'Software','Storage':'Saved runs','Model (only for natural-language agents and the model checks)':'Language model (optional)'};
+async function vConn(){const my=RT;$('#page').innerHTML='<h1>Connections</h1><p class="lead">Can this computer run the checks on live data and notify Teams? Only names and yes or no are shown. A key, token or web address is never read into this page.</p><div id="hb"><span class="mut">Checking…</span></div>';
+ try{HEALTH=await api('/api/health')}catch(e){if(my!=RT)return;$('#hb').innerHTML='<div class="banner bad">'+esc(e.message)+'</div>';return}if(my!=RT)return;
+ $('#hb').innerHTML=`<div class="banner ${HEALTH.required_missing?'warn':'ok'}"><span>${HEALTH.required_missing?'<b>'+HEALTH.required_missing+' required setting'+(HEALTH.required_missing>1?'s':'')+' missing.</b> Checks on demo data still work.':'<b>Everything needed for live checks is in place.</b>'}</span></div>`+
+ HEALTH.groups.map(g=>`<div class="card"><h2>${esc(GT[g.title]||g.title)}</h2><ul class="hl">${g.items.map(i=>`<li><span class="mk ${i.ok?'y':i.level=='required'?'n':'o'}">${i.ok?'✓':i.level=='required'?'!':'–'}</span><div><b>${esc(i.name)}</b><div class="mut small">${esc(i.detail)}${i.level!='required'?' · optional':''}</div></div></li>`).join('')}</ul></div>`).join('')}
+/* ---------- tiny markdown (reports) ---------- */
+function md(s){const L=String(s).split('\n');let o='',i=0;const inl=x=>esc(x).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>').replace(/(^|[\s(])_(.+?)_(?=[\s).,]|$)/g,'$1<i>$2</i>');
+ while(i<L.length){const l=L[i];if(l.startsWith('|')){const rows=[];while(i<L.length&&L[i].startsWith('|')){rows.push(L[i]);i++}const cl=r=>r.replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
+  o+='<table><tr>'+cl(rows[0]).map(c=>'<th>'+inl(c)+'</th>').join('')+'</tr>'+rows.slice(2).map(r=>'<tr>'+cl(r).map(c=>'<td>'+inl(c)+'</td>').join('')+'</tr>').join('')+'</table>';continue}
+  if(l.startsWith('- ')){o+='<ul>';while(i<L.length&&L[i].startsWith('- ')){o+='<li>'+inl(L[i].slice(2))+'</li>';i++}o+='</ul>';continue}
+  if(l.startsWith('### '))o+='<h3>'+inl(l.slice(4))+'</h3>';else if(l.startsWith('## '))o+='<h2>'+inl(l.slice(3))+'</h2>';else if(l.startsWith('# '))o+='<h2>'+inl(l.slice(2))+'</h2>';else if(l.trim())o+='<p>'+inl(l)+'</p>';i++}return o}
+init();
+</script></body></html>

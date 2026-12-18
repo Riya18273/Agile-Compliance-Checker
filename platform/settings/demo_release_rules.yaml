@@ -1,0 +1,13 @@
+# Demo override for the release skills. Merged over the project's DEFAULTS by agent.rules.load_rules.
+team: demo-squad
+release:
+  grace_days: 0
+  fail_after_days: 3
+  remind_every_days: 1
+  scrum_master: ""
+release_documents:
+  index_space: DOC
+  index_root_id: "100"
+  release_name_pattern: '^\d+\.\d+\.\d+$'
+waivers:
+  - {rule: release_overdue, issue: "MF:5.0.9", reason: "branch retired, release will not be cut", until: 2026-12-31}

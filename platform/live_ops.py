@@ -1,0 +1,78 @@
+"""Live wiring for the operations skills. Reads use the project's own read-only clients; posting uses the project's own Teams sender
+(agent/teams_sender.py), so the channel, the ladder and the counters (runs/teams_posts.json) are the same as when the project runs the job itself."""
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import agent_bridge
+
+
+def make_live_sprint_set_fetch(client=None):
+    """Context(fetch_sprint_set_fn=...): the last closed sprints with their items, and the active sprint (items only when metrics.aging_days is set or qa.scope is active). Read-only.
+    A closed sprint whose items cannot be read is kept with a cleaned error, so the project's code reports it as a problem."""
+    def fetch(state, with_issues=True):
+        _, _, jira_mod = agent_bridge.agent()
+        runner = agent_bridge.module("runner")
+        jira = client or jira_mod.JiraClient()
+        rules, board = state["rules"], int(state.get("board") or 0)
+        n = max((rules.get("metrics") or {}).get("trend_sprints", 3), 3)
+        closed = [s for s in jira.sprints(board, "closed") if s.complete][-n:]
+        out = []
+        for s in closed:
+            issues, err = [], ""
+            if with_issues:
+                try:
+                    issues = jira.sprint_issues(s.id, rules["jira"])
+                except Exception as e:  # noqa: BLE001
+                    err = runner.safe_error(e)
+            out.append({"sprint": s, "issues": issues, "error": err})
+        active = None
+        if with_issues and ((rules.get("metrics") or {}).get("aging_days") or (rules.get("qa") or {}).get("scope") == "active"):
+            found = jira.sprints(board, "active")
+            if found:
+                active = {"sprint": found[0], "issues": jira.sprint_issues(found[0].id, rules["jira"]), "error": ""}
+        return {"closed": out, "active": active}
+    return fetch
+
+
+def make_live_minutes_fetch():
+    """Context(fetch_minutes_fn=...): the meeting pages under the minutes-of-meeting root (the project's mom_tracker.load_pages). Read-only."""
+    def fetch(rules, today, preview, only):
+        return agent_bridge.module("mom_tracker").load_pages(rules.get("mom_tracker") or {}, today, preview, only=only)
+    return fetch
+
+
+def make_live_service_desk_fetch(client=None):
+    """Context(fetch_service_desk_fn=...): open tickets and tickets closed in the lookback, with the development tickets' resolution. Read-only.
+    It uses the project's own Context.service_desk, so the search, the fields and the resolution lookup are exactly the project's."""
+    def fetch(state):
+        _, _, jira_mod = agent_bridge.agent()
+        runner = agent_bridge.module("runner")
+        from datetime import datetime
+        rc = runner.Context(client or jira_mod.JiraClient(), state["rules"], 0, "", date.today(), datetime.now())
+        rc.only_key = state.get("ticket_key") or None
+        return {"open": rc.service_desk(closed=False), "closed": rc.service_desk(closed=True)}
+    return fetch
+
+
+def make_item_poster(today_fn=date.today, post=None, state_path=None):
+    """Context(post_items_fn=...): plan the posts with the project's ladder and counters, post them, save the counters. `post` and `state_path` are for tests.
+    The webhook address stays in the environment; nothing here reads or prints it."""
+    agent_bridge.agent()
+    from agent import teams_sender as ts
+    state_path = Path(state_path) if state_path else None
+
+    def post_items(items, rules):
+        today = today_fn()
+        state = ts.load_state(state_path)
+        posts = ts.plan_posts(items, rules, state, today)
+        if not posts:
+            jobs = sorted({it["job"] for it in items})
+            return [{"job": j, "result": "not due: already posted, or the ladder's spacing has not passed, or today is not a working day in the team rules"} for j in jobs]
+        try:
+            ts.send_posts(posts, rules, state, today, post=post)
+        finally:
+            ts.save_state(state, state_path)         # keeps the counters exact even when a later post fails
+        return [{"job": p.job, "result": f"posted to the {p.channel} channel"} for p in posts]
+    return post_items

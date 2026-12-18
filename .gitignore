@@ -25,3 +25,9 @@ rules/*.yaml
 .claude/settings.local.json
 .DS_Store
 Thumbs.db
+
+# Platform (Agent Studio): local run state, audit trail, unreviewed drafts
+platform/state/
+platform/audit/
+platform/settings/sent_cards*.json
+platform/generated/drafts/
