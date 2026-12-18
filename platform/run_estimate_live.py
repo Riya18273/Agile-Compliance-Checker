@@ -68,7 +68,7 @@ def main(argv=None):
             if not job.get("channel"):
                 raise SystemExit("schedule.jobs.estimate_review has no channel in the team rules")
             print(f"Posting through the project's sender: channel '{job['channel']}', at most {job.get('max_posts', 'unlimited')} post(s) per sprint (schedule.jobs.estimate_review).")
-            kw["send_card_fn"] = project_sender.make_project_sender(rules, jira_base=os.environ.get("JIRA_BASE_URL", ""))
+            kw["send_card_fn"] = project_sender.make_project_sender(rules, jira_base=os.environ.get("JIRA_BASE_URL", ""), manual=True)
         else:
             env_name = teams_card.webhook_env_for(rules, a.channel)
             if not os.environ.get(env_name):

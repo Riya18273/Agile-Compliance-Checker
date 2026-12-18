@@ -3,7 +3,8 @@
   python run_release_live.py docs    --team <team> --project <KEY> [--send]
   python run_release_live.py overdue --team <team> --project <KEY> [--send]
 
-Without --send it is a dry run: it prints the report and the messages and stops. With --send it asks you to type yes first, then sends through the
+Without --send it is a dry run: it prints the report and the messages and stops. With --send it asks you to type yes first (a manual send ignores the
+reminder interval: it reminds about everything that is due now), then sends through the
 project's own notify.send (RELEASE_NOTIFY_WEBHOOK_URL from .env) and records the counters in the project's own state files.
 """
 from __future__ import annotations
@@ -40,7 +41,7 @@ def live_context(skill, send, rules_path=None, reports_dir=None):
     errs = errs or validate(bp, reg)
     if errs:
         raise SystemExit("Blueprint invalid: " + "; ".join(errs))
-    return reg, bp, Context(registry=reg, **kw)
+    return reg, bp, Context(registry=reg, settings={"manual_send": bool(send)}, **kw)
 
 
 def main(argv=None):

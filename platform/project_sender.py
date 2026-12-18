@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 import agent_bridge
+import live_ops
 
 JOB = "estimate_review"
 
@@ -28,7 +29,7 @@ def card_to_item(card: dict, jira_base: str = "") -> dict:
     return item
 
 
-def make_project_sender(rules: dict, jira_base: str = "", today_fn=date.today, post=None, state_path=None):
+def make_project_sender(rules: dict, jira_base: str = "", today_fn=date.today, post=None, state_path=None, manual: bool = False):
     """Return send_card(key, card). `post` and `state_path` are for tests; by default the project's own HTTP call and state file are used."""
     agent_bridge.agent()
     from agent import teams_sender as ts
@@ -36,7 +37,8 @@ def make_project_sender(rules: dict, jira_base: str = "", today_fn=date.today, p
     def send_card(key: str, card: dict) -> str:
         today = today_fn()
         state = ts.load_state(state_path)
-        posts = ts.plan_posts([card_to_item(card, jira_base)], rules, state, today)
+        item = card_to_item(card, jira_base)
+        posts = live_ops.manual_plan(ts, [item], rules, today) if manual else ts.plan_posts([item], rules, state, today)
         if not posts:
             return "not due: already posted for this sprint, or today is not a working day in the team rules"
         try:

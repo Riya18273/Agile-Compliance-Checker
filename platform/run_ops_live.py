@@ -35,7 +35,7 @@ def live_context(skill, post, rules_path=None):
     load_env()
     kw = {"fetch_sprint_set_fn": make_live_sprint_set_fetch(), "fetch_minutes_fn": make_live_minutes_fetch(),
           "fetch_service_desk_fn": make_live_service_desk_fetch(), "rules_path": rules_path}
-    kw["post_items_fn"] = make_item_poster() if post else (lambda items, rules: [{"job": j, "result": "dry run: not posted (the Teams box was not ticked)"} for j in sorted({i["job"] for i in items})])
+    kw["post_items_fn"] = make_item_poster(manual=True) if post else (lambda items, rules: [{"job": j, "result": "dry run: not posted (the Teams box was not ticked)"} for j in sorted({i["job"] for i in items})])
     reg = Registry()
     bp, errs = parse(yaml.safe_load(open(os.path.join(HERE, "blueprints", BLUEPRINTS[skill]), encoding="utf-8")))
     errs = errs or validate(bp, reg)

@@ -74,7 +74,7 @@ def decide_doc_actions(state, params, ctx, role):
     rd = agent_bridge.module("release_docs")
     docs = [docs_from_dict(d) for d in state["docs"]]
     cfg, project, today = state["rules"]["release_documents"], state["project"], ctx.today()
-    sent = ctx.notice_state("release_documents")
+    sent = {} if ctx.settings.get("manual_send") else ctx.notice_state("release_documents")      # a manual send overrides the reminder interval
     found = rd.findings(docs, project, state["rules"], today)
     waived = {f.issue_key: f.waived for f in found if f.waived}
     actions = []
@@ -170,8 +170,9 @@ def send_doc_notices(state, params, ctx, role):
     for m in state["messages"]:
         attach = (state.get("workbook") or None) if m["action"] == "escalate" else None      # only the escalation carries the Excel
         res = ctx.send_notice("release_documents", m, m["roles"], attach)
-        rd.mark_sent(sent, m["key"], m["action"], cfg, today)
-        ctx.save_notice_state("release_documents", sent)
+        if not str(res).startswith("dry run"):                  # a dry run sends nothing, so it must not count as a reminder
+            rd.mark_sent(sent, m["key"], m["action"], cfg, today)
+            ctx.save_notice_state("release_documents", sent)
         out.append({"key": m["key"], "action": m["action"], "result": res})
     return {"sent": out}
 
@@ -187,7 +188,8 @@ def select_due_overdue(state, params, ctx, role):
     checks = agent_bridge.agent()[0]
     notify = agent_bridge.module("notify")
     found = [checks.Finding(**d) for d in state["findings"]]
-    due = notify.select_due(found, ctx.notice_state("release_overdue"), state["rules"], ctx.today())
+    history = {} if ctx.settings.get("manual_send") else ctx.notice_state("release_overdue")      # a manual send overrides the reminder interval
+    due = notify.select_due(found, history, state["rules"], ctx.today())
     due_keys = {f.issue_key for f in due}
     return {"due": [f.to_dict() for f in due],
             "waived": [f.to_dict() for f in found if f.waived],
@@ -220,9 +222,10 @@ def send_overdue_notice(state, params, ctx, role):
     notify = agent_bridge.module("notify")
     due = [checks.Finding(**d) for d in state["due"]]
     res = ctx.send_notice("release_overdue", state["message"], ["scrum_master"], None)
-    st = ctx.notice_state("release_overdue")
-    notify.mark_sent(st, due, ctx.today())
-    ctx.save_notice_state("release_overdue", st)
+    if not str(res).startswith("dry run"):                      # a dry run sends nothing, so it must not count as a reminder
+        st = ctx.notice_state("release_overdue")
+        notify.mark_sent(st, due, ctx.today())
+        ctx.save_notice_state("release_overdue", st)
     return {"sent": [{"key": f.issue_key, "action": "overdue reminder", "result": res} for f in due]}
 
 

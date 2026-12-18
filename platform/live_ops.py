@@ -56,9 +56,10 @@ def make_live_service_desk_fetch(client=None):
     return fetch
 
 
-def make_item_poster(today_fn=date.today, post=None, state_path=None):
+def make_item_poster(today_fn=date.today, post=None, state_path=None, manual=False):
     """Context(post_items_fn=...): plan the posts with the project's ladder and counters, post them, save the counters. `post` and `state_path` are for tests.
-    The webhook address stays in the environment; nothing here reads or prints it."""
+    With manual=True (a person ticked the Teams box) the ladder, the spacing and the counters are ignored for this post. The webhook address stays in the
+    environment; nothing here reads or prints it."""
     agent_bridge.agent()
     from agent import teams_sender as ts
     state_path = Path(state_path) if state_path else None
@@ -66,7 +67,7 @@ def make_item_poster(today_fn=date.today, post=None, state_path=None):
     def post_items(items, rules):
         today = today_fn()
         state = ts.load_state(state_path)
-        posts = ts.plan_posts(items, rules, state, today)
+        posts = manual_plan(ts, items, rules, today) if manual else ts.plan_posts(items, rules, state, today)
         if not posts:
             jobs = sorted({it["job"] for it in items})
             return [{"job": j, "result": "not due: already posted, or the ladder's spacing has not passed, or today is not a working day in the team rules"} for j in jobs]
@@ -76,3 +77,11 @@ def make_item_poster(today_fn=date.today, post=None, state_path=None):
             ts.save_state(state, state_path)         # keeps the counters exact even when a later post fails
         return [{"job": p.job, "result": f"posted to the {p.channel} channel"} for p in posts]
     return post_items
+
+
+def manual_plan(ts, items, rules, today):
+    """A manual send (the Teams box ticked) posts the main message now: the counters and the spacing are ignored, and so is the working-day rule.
+    Only the main post is planned: the escalation channel is never used by a manual send. The post is still recorded in the counters."""
+    sched = dict(rules.get("schedule") or {})
+    sched["working_days"] = list(ts.DAYS)
+    return ts.plan_posts(items, {**rules, "schedule": sched}, {}, today)

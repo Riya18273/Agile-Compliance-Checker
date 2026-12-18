@@ -63,13 +63,13 @@ AGENTS = {
 }
 AGENTS["release_documentation_compliance"] = {
     "title": "Release documentation compliance", "demo": "demo_release", "live": True, "builder": "build_docs", "live_skill": "docs",
-    "post_label": "After I approve, send the messages through the project's notify (RELEASE_NOTIFY_WEBHOOK_URL from .env)",
+    "post_label": "After I approve, post the messages to the release channel now, even if a reminder was already sent today",
     "about": "After a release is marked released, checks the 10 required documents in the Confluence index. Reminders at day 7 and 14, the Excel from day 15. Code decides; no model.",
     "inputs": [{"key": "team", "label": "Team (rules file name)", "type": "text", "demo": "demo-squad", "default": "m5r"},
                {"key": "project", "label": "Jira project key", "type": "text", "demo": "MF", "default": "M5R"}]}
 AGENTS["release_overdue_watch"] = {
     "title": "Release overdue watch", "demo": "demo_release", "live": True, "builder": "build_overdue", "live_skill": "overdue",
-    "post_label": "After I approve, send the reminder through the project's notify (RELEASE_NOTIFY_WEBHOOK_URL from .env)",
+    "post_label": "After I approve, post the reminder to the release channel now, even if one was already sent today",
     "about": "Finds Jira releases past their date that are not marked released, and reminds the Scrum Master once per remind_every_days. Code decides; no model.",
     "inputs": [{"key": "team", "label": "Team (rules file name)", "type": "text", "demo": "demo-squad", "default": "m5r"},
                {"key": "project", "label": "Jira project key", "type": "text", "demo": "MF", "default": "M5R"}]}
@@ -77,28 +77,28 @@ _T = {"key": "team", "label": "Team (rules file name)", "type": "text", "demo": 
 _B = {"key": "board", "label": "Jira board id", "type": "number", "demo": 5, "default": 71}
 AGENTS["sprint_metrics"] = {
     "title": "Sprint metrics", "demo": "demo_ops", "live": True, "builder": "build_metrics", "live_skill": "metrics",
-    "post_label": "After I approve, post the scorecard to the Weekly channel through the project's Teams sender (once per sprint)",
+    "post_label": "After I approve, post the scorecard to the Weekly channel now, even if it was already posted for this sprint",
     "about": "A scorecard for the sprint just completed: points committed, added, completed and carried over, lead and cycle time, defects, and the sprints before it as a trend. Numbers only, no judgement; code computes, no model.",
     "inputs": [_T, _B, {"key": "preview", "label": "Ignore the trigger window (show the latest closed sprint)", "type": "bool", "default": False}]}
 AGENTS["mom_action_tracker"] = {
     "title": "MoM action tracker", "demo": "demo_ops", "live": True, "builder": "build_mom", "live_skill": "mom",
-    "post_label": "After I approve, post the reminder to the Weekly channel through the project's Teams sender",
+    "post_label": "After I approve, post the reminder to the Weekly channel now, even if one was already posted",
     "about": "Reads the minutes of meeting and lists the open action items with owner and due date as the notes give them ('Not mentioned' otherwise). Nobody is counted or ranked; code reads, no model.",
     "inputs": [_T, {"key": "preview", "label": "Ignore the lookback (newest two pages of each type)", "type": "bool", "default": False}]}
 AGENTS["retro_pending"] = {
     "title": "Retro pending", "demo": "demo_ops", "live": True, "builder": "build_retro", "live_skill": "retro",
-    "post_label": "After I approve, post the reminder to the Daily channel through the project's Teams sender",
+    "post_label": "After I approve, post the reminder to the Daily channel now, even if one was already posted",
     "about": "A sprint was completed in the last 8 days and the minutes hold no retro page for it: a daily 'Retro is pending' reminder until the page appears or it is dismissed. An unreadable folder is never reported as 'no retro'.",
     "inputs": [_T, _B, {"key": "preview", "label": "Show the latest closed sprint even if it is old", "type": "bool", "default": False}]}
 AGENTS["sla_and_linked_ticket_watch"] = {
     "title": "SLA and linked ticket watch", "demo": "demo_ops", "live": True, "builder": "build_sla", "live_skill": "sla",
-    "post_label": "After I approve, post the cards through the project's Teams sender (SLA list daily, closed list weekly)",
+    "post_label": "After I approve, post the cards now, even if they were already posted (SLA list to Daily, closed list to Weekly)",
     "about": "Service desk tickets whose Jira SLA clock has breached or is nearly out, and tickets closed while the linked Bug or Technical Task is still open. Jira's clock is quoted, never recalculated; read-only; no people shown; no model.",
     "inputs": [_T, {"key": "ticket_key", "label": "Only this ticket (optional)", "type": "text", "demo": "", "default": ""},
                {"key": "preview", "label": "Include tickets that were dismissed", "type": "bool", "default": False}]}
 AGENTS["qa_compliance_checker"] = {
     "title": "QA compliance checker", "demo": "demo_qa", "live": True, "builder": "build_qa", "live_skill": "qa",
-    "post_label": "After I approve, post the QA card to the Weekly channel through the project's Teams sender (once per sprint)",
+    "post_label": "After I approve, post the QA card to the Weekly channel now, even if it was already posted for this sprint",
     "about": "Checks the last completed sprint against the QA model: each story has its test sub-tasks (TCC, TCE) and they are finished before it is done, no done story has an open defect, defects can be reproduced and are owned and linked, stories have criteria to test against. [NO-QA] stories are listed, never hidden. Read-only; code decides, no model; nobody is named.",
     "inputs": [_T, _B, {"key": "preview", "label": "Show the card even when nothing is found", "type": "bool", "default": False}]}
 BP_FILES = {"sprint_metrics": "sprint_metrics.yaml", "mom_action_tracker": "mom_action_tracker.yaml", "retro_pending": "retro_pending.yaml",
@@ -581,7 +581,7 @@ class Studio:
         if options.get("post"):
             import project_sender
             rules = yaml.safe_load(open(os.path.join(agent_bridge.project_root(), "rules", f"{inputs.get('team') or 'm5r'}.yaml"), encoding="utf-8")) or {}
-            kw["send_card_fn"] = project_sender.make_project_sender(rules, jira_base=os.environ.get("JIRA_BASE_URL", ""))
+            kw["send_card_fn"] = project_sender.make_project_sender(rules, jira_base=os.environ.get("JIRA_BASE_URL", ""), manual=True)
         from impls import Context
         ctx = Context(registry=reg, fetch_sprint_fn=make_live_fetch(), fetch_history_fn=make_live_history_fetch(), **kw)
         return reg, bp, ctx
@@ -690,7 +690,9 @@ class Studio:
         f = st.get("findings")
         if not out and isinstance(f, list) and f and all(isinstance(x, dict) for x in f):          # a generated check: findings as {item, finding, fix}
             out.append({"title": "Findings", "text": "", "columns": ["Item", "Finding", "Fix"], "tables": [],
-                        "rows": [[str(x.get("item", "")), str(x.get("finding", "")), str(x.get("fix", ""))] for x in f[:60]]})
+                        "rows": [[str(x.get("item") or x.get("issue_key") or x.get("rule") or ""),
+                                  str(x.get("finding") or x.get("evidence") or ""),
+                                  str(x.get("fix") or x.get("suggestion") or "")] for x in f[:60]]})
         return out
 
     @staticmethod

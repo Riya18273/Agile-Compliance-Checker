@@ -159,4 +159,8 @@ os.environ.pop("JIRA_BASE_URL", None)
 check("a team name that is not a plain name falls back to the default", call("/api/health?team=../x")[1]["team"] == "m5r")
 check("the audit and run history need the token", call("/api/audit", token="")[0] == 403 and call("/api/runs", token="")[0] == 403 and call("/api/health", token="")[0] == 403)
 srv.shutdown()
+_f = [{"rule": "overdue_release", "severity": "warn", "issue_key": "5.2.0", "evidence": "Release 5.2.0 was due and not marked released", "suggestion": "Mark it released", "waived": None}]
+_c = studio.Studio._cards({"findings": _f})
+check("findings from the shipped checks (issue_key, evidence, suggestion) show as a filled table row", _c and _c[0]["rows"] == [["5.2.0", "Release 5.2.0 was due and not marked released", "Mark it released"]])
+
 print(f"\n{n - fails}/{n} checks passed"); sys.exit(1 if fails else 0)

@@ -180,6 +180,24 @@ def test_sla_edges():
     check("the next day only the daily SLA list repeats; the weekly list waits", len(stand.calls) == 3)
     check("the webhook address is not in the counters", "DEMO-SECRET" not in open(stand.state_path).read())
 
-for t in (test_blueprints, test_metrics, test_metrics_edges, test_metrics_post, test_mom, test_mom_edges, test_retro, test_retro_ladder, test_sla, test_sla_edges):
+def test_manual_send():
+    import live_ops
+    from pathlib import Path
+    rules = yaml.safe_load(open(os.path.join(agent_bridge.project_root(), "rules", "m5r.yaml"), encoding="utf-8"))
+    os.environ["TEAMS_WEBHOOK_WEEKLY"] = "https://example.invalid/weekly"
+    class R:
+        status_code = 202
+        def raise_for_status(s): pass
+    calls = []
+    post = lambda url, json=None, timeout=None: (calls.append(url), R())[1]
+    d = Path(tempfile.mkdtemp()) / "s.json"
+    item = {"job": "sprint_metrics", "key": "25", "title": "Scorecard", "text": "t", "columns": [], "row": None, "rows_table": []}
+    plain = live_ops.make_item_poster(today_fn=lambda: date(2026, 12, 15), post=post, state_path=d)
+    manual = live_ops.make_item_poster(today_fn=lambda: date(2026, 12, 19), post=post, state_path=d, manual=True)
+    plain([item], rules)
+    check("a plain run does not post the same item twice", plain([item], rules)[0]["result"].startswith("not due") and len(calls) == 1)
+    check("a manual send posts it again, even on a non-working day", manual([item], rules)[0]["result"].startswith("posted") and len(calls) == 2)
+
+for t in (test_manual_send, test_blueprints, test_metrics, test_metrics_edges, test_metrics_post, test_mom, test_mom_edges, test_retro, test_retro_ladder, test_sla, test_sla_edges):
     t()
 print(f"\n{n - fails}/{n} checks passed"); sys.exit(1 if fails else 0)

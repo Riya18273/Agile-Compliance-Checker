@@ -68,6 +68,16 @@ def test_rules():
     d = Path(tempfile.mkdtemp()) / "t.json"; calls = []
     check("not posted on a non-working day", sender(calls, day=SAT, state=d)("25:estimate", CARD).startswith("not due") and calls == [])
 
+def test_manual():
+    d = Path(tempfile.mkdtemp()) / "teams_posts.json"; calls = []
+    d.write_text(json.dumps({"estimate_review:25:invest": {"first": "2026-12-15", "posts": [{"stage": 0, "channel": "daily", "date": "2026-12-15"}]}}))
+    man = project_sender.make_project_sender(RULES, "https://x.atlassian.net", today_fn=lambda: SAT, post=fake(calls), state_path=d, manual=True)
+    r = man("25:estimate", CARD)
+    check("a manual send posts a sprint that was already posted, on a non-working day", r == "posted to the daily channel" and len(calls) == 1)
+    check("a manual send never goes to the escalation channel", all(URL == c[0] for c in calls))
+    check("the manual post is recorded in the counters", len(json.loads(d.read_text())["estimate_review:25:invest"]["posts"]) == 2)
+    check("a plain run of the same sprint still posts nothing", sender([], day=TUE, state=d)("25:estimate", CARD).startswith("not due"))
+
 def test_failures():
     d = Path(tempfile.mkdtemp()) / "t.json"; calls = []
     def err(fn):
@@ -94,5 +104,5 @@ def test_graph():
     check("after approval the graph posts through the project's sender", len(calls) == 1 and out["posted"]["result"] == "posted to the daily channel")
     check("the post names stories, not people", "Dev A" not in json.dumps(calls[0][1]))
 
-for t in (test_item, test_send, test_project_record_shared, test_rules, test_failures, test_graph): t()
+for t in (test_item, test_send, test_project_record_shared, test_rules, test_manual, test_failures, test_graph): t()
 print(f"\n{n - fails}/{n} checks passed"); sys.exit(1 if fails else 0)

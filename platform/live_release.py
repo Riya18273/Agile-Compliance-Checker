@@ -3,6 +3,8 @@
 runs/release_notifications.json), so the platform and the project's own commands share one record: nothing goes out twice."""
 from __future__ import annotations
 
+import os
+
 import agent_bridge
 
 
@@ -18,7 +20,7 @@ def live_index_url(rules):
 
 
 def make_live_notice_io(paths=None, post=None):
-    """Returns (get_state, save_state, send). `paths` overrides the state files (tests). `send` needs RELEASE_NOTIFY_WEBHOOK_URL."""
+    """Returns (get_state, save_state, send). `paths` overrides the state files (tests). `send` needs RELEASE_NOTIFY_WEBHOOK_URL or TEAMS_WEBHOOK_RELEASE."""
     mods = {"release_documents": "release_docs", "release_overdue": "notify"}
 
     def _path(name):
@@ -38,7 +40,19 @@ def make_live_notice_io(paths=None, post=None):
         notify = agent_bridge.module("notify")
         kw = {"post": post} if post else {}
         try:
-            notify.send({"title": message["title"], "text": message["text"]}, **kw)
+            url = os.environ.get("RELEASE_NOTIFY_WEBHOOK_URL")
+            if url:                                        # the project's own simple webhook: title and text
+                notify.send({"title": message["title"], "text": message["text"]}, url=url, **kw)
+            else:                                          # the release channel of the team rules: Teams workflows of that kind expect an adaptive card
+                url = os.environ.get("TEAMS_WEBHOOK_RELEASE")
+                if not url:
+                    raise RuntimeError("RELEASE_NOTIFY_WEBHOOK_URL (or TEAMS_WEBHOOK_RELEASE) is not set; cannot send")
+                if not url.startswith("https://"):
+                    raise RuntimeError("TEAMS_WEBHOOK_RELEASE must be an https address")
+                ts = agent_bridge.module("teams_sender")
+                card = ts._card(ts.Post("release", "overdue_release" if kind == "release_overdue" else "release_documents",
+                                        message["title"], text=message["text"]))
+                (post or notify.requests.post)(url, json=card, timeout=15).raise_for_status()
         except RuntimeError as e:                       # the address is not set: say which variable, not the address
             raise RuntimeError(str(e)) from None
         except Exception as e:                           # a refused post: the status only, the address is a secret

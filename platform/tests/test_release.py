@@ -181,9 +181,40 @@ def test_live_wiring():
     except Exception as e: err = str(e)
     check("a refused post reports the status and never the address", "500" in err and "SECRET" not in err)
     del os.environ["RELEASE_NOTIFY_WEBHOOK_URL"]
+    os.environ["TEAMS_WEBHOOK_RELEASE"] = "https://example.invalid/RELEASE-CHANNEL"; posted.clear(); post.code = 200
+    send("release_overdue", {"title": "T", "text": "X"}, [], None)
+    check("with only the release channel set, the reminder goes to that channel as an adaptive card", len(posted) == 1 and posted[0][0] == "https://example.invalid/RELEASE-CHANNEL"
+      and posted[0][1].get("type") == "message" and posted[0][1]["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive" and "X" in str(posted[0][1]))
+    del os.environ["TEAMS_WEBHOOK_RELEASE"]
     try: send("release_overdue", {"title": "T", "text": "X"}, [], None); err = ""
     except Exception as e: err = str(e)
     check("a missing webhook variable is named", "RELEASE_NOTIFY_WEBHOOK_URL" in err)
+    # a dry run must not be recorded as a reminder (it hid the real send the next time)
+    import rel_impls
+    saved = []
+    class _C:
+        def __init__(s, res): s.res = res
+        def send_notice(s, *a): return s.res
+        def notice_state(s, name): return {}
+        def save_notice_state(s, name, st): saved.append(name)
+        def today(s): return __import__("datetime").date(2026, 12, 18)
+    _f = {"rule": "overdue_release", "severity": "fail", "issue_key": "M5R:1.0.0", "evidence": "e", "suggestion": "", "waived": None}
+    rel_impls.send_overdue_notice({"due": [_f], "message": {"title": "T", "text": "X"}}, {}, _C("dry run: nothing was sent"), "x")
+    check("a dry run of the overdue reminder is not saved as sent", saved == [])
+    rel_impls.send_overdue_notice({"due": [_f], "message": {"title": "T", "text": "X"}}, {}, _C("sent"), "x")
+    check("a real send of the overdue reminder is saved", saved == ["release_overdue"])
+    # a manual send (posting ticked) overrides the reminder interval; a plain run keeps it
+    import datetime as _dt
+    _today = _dt.date(2026, 12, 18)
+    class _C2:
+        def __init__(s, manual): s.settings = {"manual_send": manual}
+        def today(s): return _today
+        def notice_state(s, name): return {"M5R:1.0.0": _today.isoformat()}
+    _st = {"findings": [dict(_f)], "rules": {"release": {"remind_every_days": 1}}, "team": "t", "project": "M5R"}
+    _plain = rel_impls.select_due_overdue(_st, {}, _C2(False), "x")
+    _manual = rel_impls.select_due_overdue(_st, {}, _C2(True), "x")
+    check("a plain run skips a release already reminded today", _plain["due"] == [])
+    check("a manual send reminds again, whatever was sent today", len(_manual["due"]) == 1)
     import run_release_live
     for skill in ("docs", "overdue"):
         reg, bp, ctx = run_release_live.live_context(skill, send=False)
