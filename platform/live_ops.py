@@ -67,7 +67,7 @@ def make_item_poster(today_fn=date.today, post=None, state_path=None, manual=Fal
     def post_items(items, rules):
         today = today_fn()
         state = ts.load_state(state_path)
-        posts = manual_plan(ts, items, rules, today) if manual else ts.plan_posts(items, rules, state, today)
+        posts = manual_plan(ts, items, rules, today) if manual else ts.plan_posts(with_widths(items), rules, state, today)
         if not posts:
             jobs = sorted({it["job"] for it in items})
             return [{"job": j, "result": "not due: already posted, or the ladder's spacing has not passed, or today is not a working day in the team rules"} for j in jobs]
@@ -84,4 +84,47 @@ def manual_plan(ts, items, rules, today):
     Only the main post is planned: the escalation channel is never used by a manual send. The post is still recorded in the counters."""
     sched = dict(rules.get("schedule") or {})
     sched["working_days"] = list(ts.DAYS)
-    return ts.plan_posts(items, {**rules, "schedule": sched}, {}, today)
+    return ts.plan_posts(with_widths(items), {**rules, "schedule": sched}, {}, today)
+
+
+def auto_widths(columns, rows):
+    """Column weights for a Teams table, from the text in each column: a column is never narrower than its longest word (up to 12 characters),
+    so a header or a key is not broken letter by letter, and a column with long text gets more room."""
+    out = []
+    for i, head in enumerate(columns):
+        cells = [str(r[i]) for r in rows[:200] if i < len(r)]
+        words = str(head).split() + [w for c in cells for w in c.split()]
+        longest = min(max((len(w) for w in words), default=4), 12)
+        avg = (sum(len(c) for c in cells) / len(cells)) if cells else 0
+        out.append(max(4, min(14, max(longest, round(avg / 3)))))
+    return out
+
+
+def _fit(columns, rows, preset):
+    """The job's own weights, raised where a column would be narrower than its longest word."""
+    auto = auto_widths(columns, rows)
+    if len(preset or []) == len(columns):
+        return [max(int(p), a) for p, a in zip(preset, auto)]
+    return auto
+
+
+def _rows_of(it):
+    return it.get("rows_table") or ([it["row"]] if it.get("row") else [])
+
+
+def with_widths(items):
+    """The items, each table with column weights that leave room for the longest word in every column. Items that the sender will put into one table
+    (same columns, one row each) are measured together, because the table holds all their rows."""
+    pooled = {}
+    for it in items:
+        if it.get("columns"):
+            pooled.setdefault((it.get("job"), tuple(it["columns"])), []).extend(_rows_of(it))
+    done = []
+    for it in items:
+        it = dict(it)
+        cols = it.get("columns") or []
+        if cols:
+            it["widths"] = _fit(cols, pooled[(it.get("job"), tuple(cols))], it.get("widths"))
+        it["tables"] = [dict(t, widths=_fit(t["columns"], t.get("rows") or [], t.get("widths"))) if t.get("columns") else t for t in (it.get("tables") or [])]
+        done.append(it)
+    return done

@@ -20,7 +20,7 @@ def card_to_item(card: dict, jira_base: str = "") -> dict:
     cols, rows = card.get("columns") or [], card.get("rows") or []
     item = {"job": JOB, "key": key, "title": card["title"], "text": card["text"], "columns": cols, "row": None, "rows_table": [list(r) for r in rows]}
     if cols:
-        item["widths"] = [2, 4, 1, 1, 3, 6] if len(cols) == 6 else [1] * len(cols)
+        item["widths"] = live_ops.auto_widths(cols, item["rows_table"])
     keys = card.get("button_keys") or []
     if jira_base.startswith("https://") and keys:
         from urllib.parse import quote
@@ -38,7 +38,7 @@ def make_project_sender(rules: dict, jira_base: str = "", today_fn=date.today, p
         today = today_fn()
         state = ts.load_state(state_path)
         item = card_to_item(card, jira_base)
-        posts = live_ops.manual_plan(ts, [item], rules, today) if manual else ts.plan_posts([item], rules, state, today)
+        posts = live_ops.manual_plan(ts, [item], rules, today) if manual else ts.plan_posts(live_ops.with_widths([item]), rules, state, today)
         if not posts:
             return "not due: already posted for this sprint, or today is not a working day in the team rules"
         try:

@@ -78,6 +78,20 @@ def test_manual():
     check("the manual post is recorded in the counters", len(json.loads(d.read_text())["estimate_review:25:invest"]["posts"]) == 2)
     check("a plain run of the same sprint still posts nothing", sender([], day=TUE, state=d)("25:estimate", CARD).startswith("not due"))
 
+def test_widths():
+    import live_ops
+    w = live_ops.auto_widths(CARD["columns"], CARD["rows"])
+    longest = [max(len(x) for x in [h] + [r[i] for r in CARD["rows"]]) for i, h in enumerate(CARD["columns"])]
+    check("a column is never narrower than its longest word, so no header breaks letter by letter",
+          len(w) == 6 and all(w[i] >= min(max(len(t) for t in (CARD["columns"][i] + " " + " ".join(r[i] for r in CARD["rows"])).split()), 12) for i in range(6)))
+    check("every column has at least a minimum width", min(w) >= 4)
+    calls = []
+    d = Path(tempfile.mkdtemp()) / "t.json"
+    sender(calls, state=d)("25:estimate", CARD)
+    cols = calls[0][1]["attachments"][0]["content"]["body"][-1]["columns"] if calls[0][1]["attachments"][0]["content"]["body"][-1].get("type") == "Table" else []
+    tbl = [b for b in calls[0][1]["attachments"][0]["content"]["body"] if b.get("type") == "Table"][0]
+    check("the posted table carries those widths", [c["width"] for c in tbl["columns"]] == w)
+
 def test_failures():
     d = Path(tempfile.mkdtemp()) / "t.json"; calls = []
     def err(fn):
@@ -104,5 +118,5 @@ def test_graph():
     check("after approval the graph posts through the project's sender", len(calls) == 1 and out["posted"]["result"] == "posted to the daily channel")
     check("the post names stories, not people", "Dev A" not in json.dumps(calls[0][1]))
 
-for t in (test_item, test_send, test_project_record_shared, test_rules, test_manual, test_failures, test_graph): t()
+for t in (test_item, test_send, test_project_record_shared, test_rules, test_manual, test_widths, test_failures, test_graph): t()
 print(f"\n{n - fails}/{n} checks passed"); sys.exit(1 if fails else 0)

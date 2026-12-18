@@ -71,8 +71,8 @@ def build_qa_items(state, params, ctx, role):
             f"{c['stories']} stories ({c['exempt']} exempt from QA), {c['defects']} defects, {c['test_subtasks']} test sub-tasks.{more}")
     title = f"QA compliance: {sp['name']}" + (" (in progress)" if qa["scope"] == "active" else "")
     item = {"job": "qa_compliance", "key": str(sp["id"]), "title": title, "text": text, "row": None,
-            "columns": ["Check", "Checked", "Fail", "Warn", "Waived"], "rows_table": summary, "widths": [6, 1, 1, 1, 1],
-            "tables": [{"heading": "Findings", "columns": ["Item", "Finding", "Fix"], "rows": rows, "widths": [2, 6, 4]}] if rows else [], "actions": []}
+            "columns": ["Check", "Checked", "Fail", "Warn", "Waived"], "rows_table": summary,
+            "tables": [{"heading": "Findings", "columns": ["Item", "Finding", "Fix"], "rows": rows}] if rows else [], "actions": []}
     return {"items": [item], "notes": notes}
 
 

@@ -10,6 +10,11 @@ import demo_ops
 from demo_ops import Stand, TODAY, FAKE_URL
 from engine import Registry, compile_app, parse, validate
 from impls import IMPLS
+_ALL_CARDS = []
+_orig_post = Stand.post
+def _rec_post(self, url, json=None, timeout=None):
+    _ALL_CARDS.append(json); return _orig_post(self, url, json=json, timeout=timeout)
+Stand.post = _rec_post
 n = fails = 0
 def check(name, ok):
     global n, fails
@@ -198,6 +203,18 @@ def test_manual_send():
     check("a plain run does not post the same item twice", plain([item], rules)[0]["result"].startswith("not due") and len(calls) == 1)
     check("a manual send posts it again, even on a non-working day", manual([item], rules)[0]["result"].startswith("posted") and len(calls) == 2)
 
+def test_card_tables_readable():
+    """Every table the agents posted in this run: no column is narrower than its longest word (up to 12 characters), so Teams never breaks a word letter by letter."""
+    tables = [b for c in _ALL_CARDS if c for a in c["attachments"] for b in a["content"]["body"] if b.get("type") == "Table"]
+    bad = []
+    for tb in tables:
+        for i, col in enumerate(tb["columns"]):
+            words = [w for row in tb["rows"] for w in str(row["cells"][i]["items"][0]["text"] if "items" in row["cells"][i] else row["cells"][i].get("text", "")).split()]
+            if col["width"] < min(max((len(w) for w in words), default=1), 12):
+                bad.append((i, col["width"], words[:3]))
+    check(f"all {len(tables)} posted tables give every column room for its longest word", len(tables) >= 3 and not bad)
+
 for t in (test_manual_send, test_blueprints, test_metrics, test_metrics_edges, test_metrics_post, test_mom, test_mom_edges, test_retro, test_retro_ladder, test_sla, test_sla_edges):
     t()
+test_card_tables_readable()
 print(f"\n{n - fails}/{n} checks passed"); sys.exit(1 if fails else 0)
