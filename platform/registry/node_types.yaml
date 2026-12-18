@@ -1,0 +1,514 @@
+# Node type registry. Each entry is written once by a developer.
+# Blueprints may only use these types, and only with the params listed here.
+# impl:        key in the implementation table that runs the node.
+# model_role:  set when the node calls a model; must exist in models.yaml.
+# reads/writes: state fields the node uses; the blueprint must declare them in state.
+#   "{key}" expands to the node's params.key (default "approved").
+# writes_if:   extra fields written when a param is switched on.
+# pauses:      the node waits for a human decision (LangGraph interrupt).
+# side_effect: the node changes an external system and must follow a human gate.
+
+# ---------------- shared ----------------
+human_gate:
+  impl: human_gate
+  description: Pause for an approver. The run resumes with their decision (approve, or revise with feedback).
+  params:
+    prompt: {type: str, required: true, description: What the approver is asked}
+    key: {type: str, required: false, description: State field the decision writes (default approved)}
+    allow_revise: {type: bool, required: false, description: Approver may request changes with feedback}
+    patch_fields: {type: list, required: false, description: State fields the approver may add to (for example items to move out)}
+    record_by: {type: bool, required: false, description: Record who decided}
+  writes: ["{key}"]
+  writes_if:
+    allow_revise: ["{key}_feedback", "{key}_revisions"]
+    record_by: ["{key}_by"]
+  pauses: true
+
+write_audit:
+  impl: write_audit
+  description: One audit record per run - inputs, rules version, plan, approvals, what was sent.
+  params: {}
+  reads: [quarter, plan, sent, capacity]
+  writes: [audit]
+
+llm_text:
+  impl: llm_text
+  description: Ask a model for text or data. The task (prompts registry) fixes the question and the answer shape, the role picks the model size. The answer is written to one field and never changes a check, a verdict or a write.
+  params:
+    task: {type: str, required: true, registry: tasks, description: Task name from the prompts registry}
+    role: {type: str, required: true, registry: models, description: Model role (drafter = mid, checker = small, architect = strong)}
+    inputs: {type: list, required: true, description: State fields sent to the model}
+    output: {type: str, required: true, description: State field the answer is written to}
+  reads: ["{inputs}"]
+  writes: ["{output}"]
+
+# ---------------- FRS to stories ----------------
+load_pdd:
+  impl: load_pdd
+  description: Load the requirement text (PDD section) for the run.
+  params: {}
+  writes: [pdd_section]
+
+template_check:
+  impl: template_check
+  description: Check that required sections are present in the requirement text.
+  params:
+    sections: {type: list, required: true, description: Section names that must appear}
+  writes: [missing_parts]
+
+
+story_checks:
+  impl: story_checks
+  description: Deterministic quality checks on drafted stories; counts rewrites.
+  params: {}
+  reads: [stories]
+  writes: [check_failures, rewrites]
+
+rank_dependencies:
+  impl: rank_dependencies
+  description: Order items so dependencies come first; cycles stop the run.
+  params: {}
+  reads: [stories]
+  writes: [ranked_ids]
+
+publish_jira:
+  impl: publish_jira
+  description: Create issues in Jira. Runs only after a human gate approves it.
+  params: {}
+  reads: [ranked_ids, stories]
+  writes: [jira_keys]
+  side_effect: true
+
+# ---------------- quarterly release planner ----------------
+jira_collect:
+  impl: jira_collect
+  description: Read candidate stories (not done, no fix version) and closed-sprint velocity. Read-only.
+  params: {}
+  writes: [stories, velocity_history]
+
+release_window:
+  impl: release_window
+  description: Fix the release window - one release per calendar quarter, named by the rules pattern.
+  params: {}
+  reads: [quarter]
+  writes: [release]
+
+cut_sprints:
+  impl: cut_sprints
+  description: Cut the quarter into back-to-back sprints; spare days become the hardening window.
+  params: {}
+  reads: [release]
+  writes: [sprints, hardening]
+
+capacity:
+  impl: capacity
+  description: Average velocity of the last N closed sprints x sprints x (1 - buffer). Reports missing data, never guesses.
+  params: {}
+  reads: [velocity_history, sprints]
+  writes: [capacity, missing_data]
+
+select_scope:
+  impl: select_scope
+  description: Take ready stories in rank and dependency order until capacity is full. Lists not-ready and unestimated stories.
+  params: {}
+  reads: [stories, capacity, excluded, pinned_out]
+  writes: [scope, next_release, not_ready, unestimated]
+
+release_checks:
+  impl: release_checks
+  description: Dependency closure, slice check, feature coverage and testability on the selected scope.
+  params: {}
+  reads: [stories, scope, excluded, reselects]
+  writes: [scope, excluded, scope_issues, po_flags, waived, reselects]
+
+plan_table:
+  impl: plan_table
+  description: Build the plan tables - points vs capacity, scope by epic, coverage, enablers, moved-out stories.
+  params: {}
+  reads: [stories, scope, release, sprints, capacity, excluded, next_release, not_ready, unestimated, po_flags, waived]
+  writes: [plan, reselects]
+
+
+send_teams:
+  impl: send_teams
+  description: Send a plan to the PO in Microsoft Teams. The same plan is never sent twice.
+  params:
+    payload: {type: str, required: true, description: release_plan or sprint_plan}
+  reads: [plan, scope_summary, sprint_plan, sprint_goals, sent]
+  writes: [sent]
+  side_effect: true
+
+plan_sprints:
+  impl: plan_sprints
+  description: Fill sprints in order against velocity minus buffer; blockers go in earlier sprints.
+  params: {}
+  reads: [scope, stories, sprints, capacity]
+  writes: [sprint_plan]
+
+
+jira_create_release:
+  impl: jira_create_release
+  description: Create the release and sprints in Jira. A separate write that needs its own approval.
+  params: {}
+  reads: [release, sprint_plan]
+  writes: [jira_release]
+  side_effect: true
+
+# ---------------- sprint planning compliance ----------------
+# These nodes call the project's own agent/checks.py and agent/rules.py (see agent_bridge.py).
+load_team_rules:
+  impl: load_team_rules
+  description: Load the team's agreed rules (rules/<team>.yaml merged over defaults). An unknown Definition of Ready item stops the run.
+  params: {}
+  reads: [team]
+  writes: [rules, rules_version, rules_source, unbuilt_rules]
+
+jira_fetch_sprint:
+  impl: jira_fetch_sprint
+  description: Read the chosen sprint (active, next, or by id) on a board, its issues and the points finished in recent closed sprints, through the project's read-only Jira client.
+  params: {}
+  reads: [rules, board, sprint_ref]
+  writes: [sprint, issues, points_history]
+
+sprint_checks:
+  impl: sprint_checks
+  description: Run the project's check_planning - sprint goal, capacity vs velocity, Definition of Ready, sub-tasks, dependencies - with waivers applied.
+  params: {}
+  reads: [rules, sprint, issues, points_history]
+  writes: [velocity_avg, items_checked, findings]
+
+score_findings:
+  impl: score_findings
+  description: Count findings per rule and give a verdict - pass, pass with warnings or fail. Waived findings are shown, not counted.
+  params: {}
+  reads: [findings, items_checked]
+  writes: [score]
+
+find_ambiguous_ac:
+  impl: find_ambiguous_ac
+  description: Code picks stories whose criteria pass the count but show no negative case. Only these go to a model.
+  params:
+    max_items: {type: int, required: false, description: Most stories sent to the model (default 5)}
+  reads: [rules, issues]
+  writes: [ac_review_queue]
+
+
+
+render_report:
+  impl: render_report
+  description: Build the report table - rule, status, evidence, suggested fix - with the score, advisory AC notes and the summary.
+  params: {}
+  reads: [sprint, findings, score, ac_review, coach_summary, rules_source]
+  writes: [report_md]
+
+# ---------------- Acceptance criteria drafter ----------------
+jira_fetch_backlog:
+  impl: jira_fetch_backlog
+  description: Read the board's ranked backlog and the epics the stories belong to, through the project's read-only Jira client.
+  params: {}
+  reads: [rules, board]
+  writes: [issues, epics]
+
+find_missing_ac:
+  impl: find_missing_ac
+  description: Code finds the ranked, not-done stories in the horizon whose criteria count is below the Definition of Ready minimum (the project's count_criteria). Skips stories already drafted, caps the run.
+  params:
+    horizon_items: {type: int, required: false, description: How many ranked stories from the top of the backlog are looked at}
+    max_drafts: {type: int, required: false, description: Most stories drafted in one run}
+  reads: [rules, issues, already_drafted]
+  writes: [draft_queue, min_scenarios]
+
+check_drafts:
+  impl: check_drafts
+  description: Format check on every model draft - enough scenarios, all three parts, a negative case, no repeats. A draft that fails is dropped, never repaired. Records a fingerprint of each description.
+  params:
+    require_negative: {type: bool, required: false, description: Require at least one negative case (default true)}
+  reads: [issues, draft_queue, min_scenarios, drafts]
+  writes: [valid_drafts, dropped_drafts, fingerprints]
+
+plan_writes:
+  impl: plan_writes
+  description: Dry run of the Jira write. For each approved story, re-reads it and decides what would be appended, or why it is skipped (project not allowed, description changed, heading already there, edited text fails the format check).
+  params:
+    allowed_projects: {type: list, required: true, description: Project keys the write may touch}
+    heading: {type: str, required: false, description: Heading the criteria go under (default Acceptance Criteria)}
+    require_negative: {type: bool, required: false, description: Edited drafts must still have a negative case (default true)}
+  reads: [draft_queue, valid_drafts, approved_keys, rejected_keys, edited_drafts, fingerprints, min_scenarios]
+  writes: [write_plan, skipped_writes]
+
+jira_append_ac:
+  impl: jira_append_ac
+  description: Append the approved criteria to the story description under the heading. Append only, refused if the description changed. Needs the separate write token.
+  params: {}
+  side_effect: true
+  reads: [write_plan, skipped_writes]
+  writes: [written, skipped_writes]
+
+render_ac_report:
+  impl: render_ac_report
+  description: Per-story result - could not draft, pending, rejected, approved, skipped (with reason) or written.
+  params: {}
+  reads: [issues, draft_queue, valid_drafts, dropped_drafts, approved_keys, rejected_keys, write_plan, skipped_writes, written]
+  writes: [report_md, ac_results]
+
+# ---------------- Story estimate and INVEST review ----------------
+sprint_window:
+  impl: sprint_window
+  description: Is today the day the sprint started, or within the trigger window? A preview or a one-story run ignores the window.
+  params:
+    trigger_window_days: {type: int, required: false, description: Days after the sprint start the card may still be built (default 1)}
+  reads: [sprint, preview, only_key]
+  writes: [in_window, window_note]
+
+jira_fetch_history:
+  impl: jira_fetch_history
+  description: Finished work items from the last N closed sprints, each story once. Read-only.
+  params:
+    history_sprints: {type: int, required: false, description: How many closed sprints to look back over (default 6)}
+  reads: [rules, board]
+  writes: [history]
+
+invest_review:
+  impl: invest_review
+  description: The INVEST gaps that code can find - Independent, Estimable, Small, Testable - from the project's own agent/estimate_review.py, waivers applied.
+  params: {}
+  reads: [rules, sprint, issues, only_key]
+  writes: [invest_findings, items_checked, scope_keys, notes]
+
+similar_points:
+  impl: similar_points
+  description: Suggested points from similar finished stories (same epic or component, shared title words, similar criteria and sub-task counts). Needs enough comparables, and shows only a difference of enough steps on the point scale. Every number comes with its evidence.
+  params:
+    min_comparables: {type: int, required: false, description: Fewest similar stories needed for a suggestion (default 3)}
+    steps_apart_to_flag: {type: int, required: false, description: Steps on the point scale the suggestion must differ by to be shown (default 2)}
+    size_tolerance: {type: int, required: false, description: How far criteria count and sub-task count may differ for a story to count as similar (default 1)}
+  reads: [rules, issues, history, only_key]
+  writes: [suggestions, few_comparables, min_comparables]
+
+pick_for_judgment:
+  impl: pick_for_judgment
+  description: Choose which stories go to the optional model check for Negotiable and Valuable (capped).
+  params:
+    max_judged: {type: int, required: false, description: Most stories sent to the model (default 10)}
+  reads: [rules, issues, only_key]
+  writes: [judge_queue]
+
+build_estimate_card:
+  impl: build_estimate_card
+  description: Build the review card - one row per story with a gap, a differing estimate, or a model concern - and the dry-run report. Names stories, never people.
+  params:
+    max_rows: {type: int, required: false, description: Most rows on the card (default 10)}
+  reads: [sprint, in_window, window_note, invest_findings, items_checked, scope_keys, suggestions, few_comparables, min_comparables, judgment, issues, notes, only_key]
+  writes: [card, card_rows, card_ready, report_md]
+
+post_card:
+  impl: post_card
+  description: Post the approved card to the team channel, once per sprint. The only outbound action.
+  params: {}
+  side_effect: true
+  reads: [card]
+  writes: [posted]
+
+# ---- release skills: release documentation compliance and release overdue watch ----
+jira_fetch_versions:
+  impl: jira_fetch_versions
+  description: The Jira project's versions (releases), with released and archived flags and release dates. Read-only.
+  params: {}
+  reads: [project]
+  writes: [versions]
+
+select_released_versions:
+  impl: select_released_versions
+  description: The released, unarchived, dated versions inside the lookback window whose name matches the release name pattern - the project's own releases_to_check.
+  params: {}
+  reads: [rules, versions]
+  writes: [releases]
+
+confluence_fetch_index:
+  impl: confluence_fetch_index
+  description: Every page and folder under the Confluence document index root. Read-only. If the index cannot be read, that is noted and no document is judged missing.
+  params: {}
+  reads: [rules]
+  writes: [index_pages, index_ok, notes]
+
+check_release_docs:
+  impl: check_release_docs
+  description: Match the required documents for each release against the index - present, missing or empty, with page ids as evidence - using the project's check_release_docs.
+  params: {}
+  reads: [rules, releases, index_pages]
+  writes: [docs]
+
+decide_doc_actions:
+  impl: decide_doc_actions
+  description: Decide per release from the days since the release date - nothing, reminder at day 7 or 14, escalate from day 15, compliant, or waived - from the counters already sent.
+  params: {}
+  reads: [rules, project, docs]
+  writes: [actions, findings]
+
+draft_doc_messages:
+  impl: draft_doc_messages
+  description: The reminder for the Scrum Master and the escalation for the Compliance Officer and Development Lead, as fixed text from the project. Names releases and documents, never people.
+  params: {}
+  reads: [rules, team, project, docs, actions]
+  writes: [messages]
+
+build_docs_workbook:
+  impl: build_docs_workbook
+  description: The Excel of missing documents (Summary, Missing documents, All documents) for the releases being escalated. Written to the reports folder.
+  params: {}
+  reads: [rules, project, docs, actions, notes]
+  writes: [workbook, notes]
+
+render_docs_report:
+  impl: render_docs_report
+  description: The report - one row per release with its documents, the action, and the messages that wait for approval.
+  params: {}
+  reads: [rules, project, versions, releases, index_ok, docs, actions, notes, messages, workbook]
+  writes: [report_md, ready_to_send]
+
+send_doc_notices:
+  impl: send_doc_notices
+  description: Send the approved messages and record each in the counters, so nothing goes out twice. The only outbound action.
+  params: {}
+  side_effect: true
+  reads: [rules, messages, workbook]
+  writes: [sent]
+
+check_overdue_releases:
+  impl: check_overdue_releases
+  description: Versions past their release date and not marked released, with severity and waivers - the project's own check_releases.
+  params: {}
+  reads: [rules, versions]
+  writes: [findings]
+
+select_due_overdue:
+  impl: select_due_overdue
+  description: Which overdue releases to notify now - not waived and not reminded within remind_every_days.
+  params: {}
+  reads: [rules, findings]
+  writes: [due, waived, recently_notified]
+
+draft_overdue_message:
+  impl: draft_overdue_message
+  description: The report and the reminder for the Scrum Master channel. Names releases, not people.
+  params: {}
+  reads: [rules, team, project, findings, due]
+  writes: [message, report_md, ready_to_send]
+
+send_overdue_notice:
+  impl: send_overdue_notice
+  description: Send the approved reminder and record the date per release. The only outbound action.
+  params: {}
+  side_effect: true
+  reads: [message, due]
+  writes: [sent]
+
+# ---------------- operations skills: sprint metrics, minutes of meeting, retro pending, service desk ----------------
+jira_fetch_sprint_set:
+  impl: jira_fetch_sprint_set
+  description: Read the closed sprints (with their items) and the active sprint from Jira, read-only. Closed sprints that cannot be read are kept with their error, never dropped silently.
+  params:
+    with_issues: {type: bool, required: false, description: Read the items too (default true). A retro check needs the sprint dates only.}
+  reads: [rules, board]
+  writes: [sprint_set]
+
+build_metrics_item:
+  impl: build_metrics_item
+  description: The sprint scorecard (committed, added, completed and carried-over points, lead and cycle time, defects, trend) - the project's own metrics_items. Numbers only, no judgement, no model.
+  params: {}
+  reads: [rules, team, board, preview, sprint_set, notes, problems]
+  writes: [items, notes, problems]
+
+confluence_fetch_minutes:
+  impl: confluence_fetch_minutes
+  description: Read the meeting pages (refinement, show and tell, retro) under the minutes-of-meeting root, read-only. An unreadable folder is reported and never treated as "no retro".
+  params:
+    retro_only: {type: bool, required: false, description: Read only the retro folder}
+  reads: [rules, preview]
+  writes: [minutes, minutes_error]
+
+build_mom_item:
+  impl: build_mom_item
+  description: The weekly list of open action items with owner and due date as the notes give them - the project's own mom_items. "Not mentioned" instead of a guess; nobody is counted or ranked.
+  params: {}
+  reads: [rules, team, preview, minutes, minutes_error, notes, problems]
+  writes: [items, notes, problems]
+
+build_retro_item:
+  impl: build_retro_item
+  description: A "Retro is pending" reminder when a sprint completed within the retro window has no retro page in the minutes and the reminder was not dismissed - the project's own retro_items.
+  params: {}
+  reads: [rules, team, board, preview, sprint_set, minutes, minutes_error, notes, problems]
+  writes: [items, notes, problems]
+
+jira_fetch_service_desk:
+  impl: jira_fetch_service_desk
+  description: Read the open service desk tickets and those closed within the lookback, with their SLA clocks and links, read-only. An unreadable desk is reported and never treated as "no breaches".
+  params: {}
+  reads: [rules, ticket_key]
+  writes: [desk, desk_error]
+
+build_sla_items:
+  impl: build_sla_items
+  description: Open tickets whose Jira SLA clock has breached or is nearly out of time, with the evidence - the project's own sla_items. Jira's clock is quoted, never recalculated; no people shown.
+  params: {}
+  reads: [rules, team, preview, ticket_key, desk, desk_error, notes, problems]
+  writes: [items, notes, problems]
+
+build_closed_link_items:
+  impl: build_closed_link_items
+  description: Tickets closed while the linked Bug, Technical Task or Technical Query is still open (open until its resolution is set) - the project's own closed_link_items.
+  params: {}
+  reads: [rules, team, preview, ticket_key, desk, desk_error, items, notes, problems]
+  writes: [items, notes, problems]
+
+render_ops_report:
+  impl: render_ops_report
+  description: The report - each card as a table with its text, the notes and anything that could not be read, and whether a card waits for approval.
+  params:
+    heading: {type: str, required: true, description: Report heading}
+  reads: [items, notes, problems]
+  writes: [report_md, ready_to_send]
+
+post_project_items:
+  impl: post_project_items
+  description: Post the approved cards through the project's own Teams sender (channel, ladder and counters from the team rules). A card already posted is not posted again. The only outbound action.
+  params: {}
+  side_effect: true
+  reads: [rules, items]
+  writes: [sent]
+
+qa_compliance_checks:
+  impl: qa_compliance_checks
+  description: Run the QA checks on the last completed sprint (or the active one, per qa.scope) - test sub-tasks present and finished, no open defect on a done story, defect hygiene, acceptance criteria to test against, NO-QA exemptions. Code decides; read-only; no model. An unreadable sprint is a problem, never "no findings".
+  params: {}
+  reads: [rules, sprint_set, notes, problems]
+  writes: [qa, notes, problems]
+
+build_qa_items:
+  impl: build_qa_items
+  description: The QA card for the project's Teams sender (job qa_compliance) - a summary table and the findings, no people named. Nothing is built when the job is not set up in the team rules, or when nothing is found (unless qa.post_when is always, or this is a preview).
+  params: {}
+  reads: [rules, preview, qa, notes]
+  writes: [items, notes]
+
+render_qa_report:
+  impl: render_qa_report
+  description: The QA report - the card, the result per check, every finding with its status (open or waived), the stories exempt from QA, and anything that could not be checked.
+  params:
+    heading: {type: str, required: false, description: Report heading}
+  reads: [items, notes, problems, qa]
+  writes: [report_md, ready_to_send]
+
+# ---------------- tools (calls to outside systems, written as data) ----------------
+call_tool:
+  impl: call_tool
+  description: Call a registered tool (a read or a write to an outside system, defined as data and approved by a person). Each input field is sent as the tool argument of the same name. The tool's answer is written to one field as {ok, dry_run, data}. A tool that changes an outside system must follow a human gate.
+  params:
+    tool: {type: str, required: true, registry: tools, description: Tool name from the tools registry}
+    inputs: {type: list, required: false, description: State fields sent as tool arguments of the same name}
+    constants: {type: dict, required: false, description: Fixed argument values}
+    output: {type: str, required: true, description: State field the answer is written to}
+  tool_param: tool
+  reads: ["{inputs}"]
+  writes: ["{output}"]

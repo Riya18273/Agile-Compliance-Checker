@@ -1,0 +1,10 @@
+# Team settings for the planner. On the real project these come from rules/<team>.yaml.
+# Demo values only; enabler_capacity_pct is set by the PO.
+rules_version: team-demo-2026-12
+sprint_length_days: 14
+buffer_pct: 0.15
+velocity_window: 3
+enabler_capacity_pct: 10
+release_name_pattern: "R{year}-Q{q}"
+po_recipient: Product Owner (Teams)
+layer_markers: [front, backend, admin, web portal, web channel, mobile]

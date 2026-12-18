@@ -1,0 +1,24 @@
+# Demo override for sprint planning compliance. Merged over the project's DEFAULTS by agent.rules.load_rules.
+# The Definition of Ready is copied from rules/team-rules.example.yaml so the demo checks the same items.
+team: demo-squad
+velocity: {window_sprints: 3, tolerance_pct: 10}
+story:
+  split_threshold: 5
+  point_scale: [1, 2, 3, 5, 8, 13]
+  definition_of_ready:
+    - persona_or_description
+    - acceptance_criteria_min: 2
+    - estimate_present
+    - epic_or_frs_link
+    - no_blocking_open_question
+    - assignee_present
+    - fix_version_present
+    - component_present: {except_types: [Epic]}
+    - no_time_logged_before_sprint_tagging: {basis: started}
+    - required_subtasks:
+        types: [SDT, TCC, TCE]
+        applies_to: [Story]
+        exempt_markers: [no-qa]
+        exempt_labels: [no-qa]
+waivers:
+  - {rule: dor_component, issue: MF-307, reason: "platform ticket, no component exists for it", until: 2026-12-31}

@@ -1,0 +1,44 @@
+# Blueprint for the release-overdue-watch skill.
+# Finds Jira releases whose date has passed but are not marked released, and reminds the Scrum Master once per remind_every_days.
+# Code decides (the project's check_releases and notify.select_due). No model is used. The one outbound action is the reminder, after approval.
+name: release_overdue_watch
+version: 1
+state:
+  team: str
+  project: str
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  versions: list
+  findings: list
+  due: list
+  waived: list
+  recently_notified: list
+  message: dict
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: versions, type: jira_fetch_versions}
+  - {id: check, type: check_overdue_releases}
+  - {id: select, type: select_due_overdue}
+  - {id: draft, type: draft_overdue_message}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "This is the reminder as it would be sent to the Scrum Master channel. Send it now?", key: send_ok, record_by: true}
+  - {id: send, type: send_overdue_notice}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: versions}
+  - {from: versions, to: check}
+  - {from: check, to: select}
+  - {from: select, to: draft}
+  - {from: draft, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: draft, to: END, default: true}
+  - {from: send_gate, to: send, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: send, to: END}

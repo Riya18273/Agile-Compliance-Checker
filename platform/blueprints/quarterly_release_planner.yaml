@@ -1,0 +1,124 @@
+# Blueprint for the quarterly-release-planner skill. The file is the graph:
+# nodes come from registry/node_types.yaml, conditions from registry/rules.yaml,
+# model roles from registry/models.yaml. Nothing here is code.
+name: quarterly_release_planner
+version: 1
+state:
+  quarter: str
+  stories: list
+  velocity_history: list
+  release: dict
+  sprints: list
+  hardening: dict
+  capacity: dict
+  missing_data: list
+  excluded: list
+  pinned_out: list
+  scope: list
+  next_release: list
+  not_ready: list
+  unestimated: list
+  scope_issues: list
+  reselects: int
+  po_flags: list
+  waived: list
+  plan: dict
+  scope_summary: str
+  coach_ok: bool
+  coach_ok_feedback: str
+  coach_ok_revisions: int
+  coach_ok_by: str
+  po_ok: bool
+  po_ok_feedback: str
+  po_ok_revisions: int
+  po_ok_by: str
+  sprint_plan: dict
+  sprint_goals: dict
+  sprint_ok: bool
+  sprint_ok_by: str
+  jira_ok: bool
+  jira_ok_by: str
+  data_ok: bool
+  sent: list
+  jira_release: dict
+  audit: dict
+nodes:
+  - {id: collect, type: jira_collect}
+  - {id: window, type: release_window}
+  - {id: sprints, type: cut_sprints}
+  - {id: capacity, type: capacity}
+  - id: missing_data_gate
+    type: human_gate
+    params: {prompt: "Data is missing (see missing_data). Supply it, then run again.", key: data_ok}
+  - {id: select_scope, type: select_scope}
+  - {id: checks, type: release_checks}
+  - {id: plan_table, type: plan_table}
+  - {id: scope_summary, type: llm_text, params: {task: scope_summary, role: drafter, inputs: [plan], output: scope_summary}}
+  - id: coach_gate
+    type: human_gate
+    params:
+      prompt: "Gate 1, dry run: coach approves the release plan card before it is sent to the PO."
+      key: coach_ok
+      allow_revise: true
+      record_by: true
+  - {id: send_release, type: send_teams, params: {payload: release_plan}}
+  - id: po_gate
+    type: human_gate
+    params:
+      prompt: "Gate 2: PO approves the release plan, or asks for changes (can name stories to move out)."
+      key: po_ok
+      allow_revise: true
+      patch_fields: [pinned_out]
+      record_by: true
+  - {id: plan_sprints, type: plan_sprints}
+  - {id: sprint_goals, type: llm_text, params: {task: sprint_goals, role: checker, inputs: [sprint_plan, stories], output: sprint_goals}}
+  - id: sprint_gate
+    type: human_gate
+    params:
+      prompt: "Coach approves the sprint plan before it goes to the PO and Scrum Master."
+      key: sprint_ok
+      record_by: true
+  - {id: send_sprints, type: send_teams, params: {payload: sprint_plan}}
+  - id: jira_gate
+    type: human_gate
+    params:
+      prompt: "Separate approval: create the release and sprints in Jira."
+      key: jira_ok
+      record_by: true
+  - {id: jira_create, type: jira_create_release}
+  - {id: audit, type: write_audit}
+edges:
+  - {from: START, to: collect}
+  - {from: collect, to: window}
+  - {from: window, to: sprints}
+  - {from: sprints, to: capacity}
+  - {from: capacity, to: missing_data_gate, when: {rule: has_items, args: {field: missing_data}}}
+  - {from: capacity, to: select_scope, default: true}
+  - {from: missing_data_gate, to: END}
+  - {from: select_scope, to: checks}
+  - from: checks
+    to: select_scope
+    when: {rule: under_budget, args: {field: scope_issues, counter: reselects, budget: 2}}
+  - {from: checks, to: plan_table, default: true}
+  - {from: plan_table, to: scope_summary}
+  - {from: scope_summary, to: coach_gate}
+  - {from: coach_gate, to: send_release, when: {rule: flag_true, args: {field: coach_ok}}}
+  - from: coach_gate
+    to: select_scope
+    when: {rule: under_budget, args: {field: coach_ok_feedback, counter: coach_ok_revisions, budget: 2}}
+  - {from: coach_gate, to: END, default: true}
+  - {from: send_release, to: po_gate}
+  - {from: po_gate, to: plan_sprints, when: {rule: flag_true, args: {field: po_ok}}}
+  - from: po_gate
+    to: select_scope
+    when: {rule: under_budget, args: {field: po_ok_feedback, counter: po_ok_revisions, budget: 2}}
+  - {from: po_gate, to: END, default: true}
+  - {from: plan_sprints, to: sprint_goals}
+  - {from: sprint_goals, to: sprint_gate}
+  - {from: sprint_gate, to: send_sprints, when: {rule: flag_true, args: {field: sprint_ok}}}
+  - {from: sprint_gate, to: END, default: true}
+  - {from: send_sprints, to: jira_gate}
+  - {from: jira_gate, to: jira_create, when: {rule: flag_true, args: {field: jira_ok}}}
+  - {from: jira_gate, to: END, default: true}
+  - {from: jira_create, to: audit}
+  - {from: audit, to: END}

@@ -1,0 +1,59 @@
+# Blueprint for the release-documentation-compliance skill.
+# After a Jira release is marked released, are the 10 required documents in the Confluence index? Code checks, decides the timeline
+# (reminder at day 7 and 14, Excel from day 15) and writes the messages (the project's agent/release_docs.py). No model is used.
+# Reads are read-only. The one outbound action is sending the messages, after a person approves.
+name: release_documentation_compliance
+version: 1
+state:
+  team: str
+  project: str
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  versions: list
+  releases: list
+  index_pages: list
+  index_ok: bool
+  notes: list
+  docs: list
+  actions: list
+  findings: list
+  messages: list
+  workbook: str
+  report_md: str
+  ready_to_send: bool
+  send_ok: bool
+  send_ok_by: str
+  sent: list
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: versions, type: jira_fetch_versions}
+  - {id: select, type: select_released_versions}
+  - {id: index, type: confluence_fetch_index}
+  - {id: check, type: check_release_docs}
+  - {id: decide, type: decide_doc_actions}
+  - {id: draft, type: draft_doc_messages}
+  - {id: workbook, type: build_docs_workbook}
+  - {id: report, type: render_docs_report}
+  - id: send_gate
+    type: human_gate
+    params: {prompt: "These are the messages as they would be sent. Send them now? Each reminder goes out once per mark, and the Excel once.", key: send_ok, record_by: true}
+  - {id: send, type: send_doc_notices}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: versions}
+  - {from: versions, to: select}
+  - {from: select, to: index, when: {rule: has_items, args: {field: releases}}}
+  - {from: select, to: report, default: true}
+  - {from: index, to: check, when: {rule: flag_true, args: {field: index_ok}}}
+  - {from: index, to: report, default: true}
+  - {from: check, to: decide}
+  - {from: decide, to: draft}
+  - {from: draft, to: workbook}
+  - {from: workbook, to: report}
+  - {from: report, to: send_gate, when: {rule: flag_true, args: {field: ready_to_send}}}
+  - {from: report, to: END, default: true}
+  - {from: send_gate, to: send, when: {rule: flag_true, args: {field: send_ok}}}
+  - {from: send_gate, to: END, default: true}
+  - {from: send, to: END}

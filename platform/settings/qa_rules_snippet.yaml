@@ -1,0 +1,28 @@
+# Add this to your team rules file (rules/<team>.yaml in the project) to use the QA compliance checker live.
+# Nothing here is a secret. The Teams channel comes from your existing notifications.channels; the webhook address stays in .env.
+#
+# 1. The job: without it the report is still built, but nothing can be posted.
+schedule:
+  jobs:
+    qa_compliance: {channel: weekly, max_posts: 1}     # one card per sprint, to the channel named "weekly" in notifications.channels
+#
+# 2. The QA settings. Every line is optional: these are the defaults.
+qa:
+  scope: last_closed                 # last_closed: the sprint completed most recently. active: the sprint running now.
+  story_types: [Story]               # issue types that need test sub-tasks
+  test_subtask_types: [TCC, TCE]     # Test Case Creation, Test Case Execution
+  min_acceptance_criteria: 2         # blank: use the Definition of Ready's acceptance_criteria_min, else 2
+  defect_link_types: []              # link type names whose far end counts as a defect (defects in the same sprint are found anyway)
+  defect_min_description_chars: 20
+  open_defect_severity: warn         # warn or fail
+  waiver_share_warn_pct: 20          # warn when more than this share of stories is [NO-QA]
+  max_rows: 12                       # findings shown in the Teams card (the report has all of them)
+  post_when: findings                # findings: post only when something is found. always: post a pass too.
+  disabled: []                       # rule names to switch off, e.g. [qa_testability_ac]
+#
+# 3. Waivers use the project's existing list. One rule name, optionally one issue, an end date and a reason. A waived finding stays in the report.
+# waivers:
+#   - {rule: qa_defect_untraced, issue: PROJ-123, until: "2027-01-31", reason: "why"}
+#
+# The defect issue types come from jira.defect_issue_types, and the [NO-QA] marker and no-qa label from the required_subtasks item of the
+# Definition of Ready, so they mean the same here as in the sprint planning check.

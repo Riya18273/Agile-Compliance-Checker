@@ -1,0 +1,50 @@
+# Blueprint for the sprint-planning-compliance skill. Read-only: it never edits Jira.
+# The checks are the project's own agent/checks.py. Only wording and the judgement of
+# ambiguous acceptance criteria go to a model.
+name: sprint_planning_compliance
+version: 1
+state:
+  team: str
+  board: int
+  sprint_ref: str
+  rules: dict
+  rules_version: str
+  rules_source: str
+  unbuilt_rules: list
+  sprint: dict
+  issues: list
+  points_history: list
+  velocity_avg: float
+  items_checked: int
+  findings: list
+  score: dict
+  ac_review_queue: list
+  ac_review: dict
+  coach_summary: str
+  report_md: str
+  input_ok: bool
+nodes:
+  - {id: rules, type: load_team_rules}
+  - {id: fetch, type: jira_fetch_sprint}
+  - id: input_gate
+    type: human_gate
+    params: {prompt: "No active sprint or no issues found. Say which board or sprint to audit, then run again.", key: input_ok}
+  - {id: checks, type: sprint_checks}
+  - {id: score, type: score_findings}
+  - {id: find_ac, type: find_ambiguous_ac, params: {max_items: 5}}
+  - {id: ac_review, type: llm_text, params: {task: ac_review, role: drafter, inputs: [issues, ac_review_queue], output: ac_review}}
+  - {id: summary, type: llm_text, params: {task: coach_summary, role: checker, inputs: [score, findings], output: coach_summary}}
+  - {id: report, type: render_report}
+edges:
+  - {from: START, to: rules}
+  - {from: rules, to: fetch}
+  - {from: fetch, to: input_gate, when: {rule: no_items, args: {field: issues}}}
+  - {from: fetch, to: checks, default: true}
+  - {from: input_gate, to: END}
+  - {from: checks, to: score}
+  - {from: score, to: find_ac}
+  - {from: find_ac, to: ac_review, when: {rule: has_items, args: {field: ac_review_queue}}}
+  - {from: find_ac, to: summary, default: true}
+  - {from: ac_review, to: summary}
+  - {from: summary, to: report}
+  - {from: report, to: END}
